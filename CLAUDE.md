@@ -42,8 +42,26 @@ Any hero can choose any pet. The pet is chosen at the end of World 1 and then fl
 
 Each pet is a reusable draw function: `drawFireFox / drawIceDog / drawLightningCat(x, y, size, time, facingRight)`.
 
+## Story
+The three sisters, Penelope, Parker and Piper, are having a picnic on a sunny hill under a rainbow. The sky darkens and Mallilycent swoops in with her crow. She touches Piper with a golden rod, which turns into a golden birdcage around her, and gloats: "Finally! I've stolen the magic of Piper the Fairy! Her power is all mine!" Then she carries the cage away to her dark castle on the mountain. Penelope and Parker cry "My heavens! We must save Piper!" and "Let's go!!" and run off. A magical letter sealed with a crown arrives:
+
+> Penelope and Parker -
+> you must go rescue Piper the Fairy from Mallilycent the Witch! Restore her magic powers and rid the enchanted forests of the witch's evil minions! Please save our kingdom!
+
 ## Game Flow
-1. **Character select** (`'select'`): choose Penelope or Parker.
+1. **Character select** (`'select'`): choose Penelope or Parker. Picking a character starts the intro.
+1b. **Intro cutscene** (`'intro'`). The code is in the INTRO CUTSCENE, PICNIC SCENE and LETTER SCENE sections, with a data-driven `INTRO_TIMELINE` and sound cues in `INTRO_SOUNDS`.
+   - **When it plays:** after every character pick, including after "Play Again". It does not play on a game-over restart.
+   - **During it:** black letterbox bars are shown, the hearts and touch buttons are hidden, and other input is ignored.
+   - **Skip:** the "Skip ▶" button (top right) or Escape jumps straight to Level 1 at any time.
+   - **Scenes:**
+     - **picnic** (10 s): the three sisters eat and giggle on a checkered blanket. Both Penelope and Parker always appear, sitting (drawn clipped at the blanket line). Hearts, notes and "ha ha!" pop-ups float up while a music box plays, and the camera slowly pushes in.
+     - **swoop** (10.5 s): the storm rolls in and the rainbow fades. Mallilycent and the crow swoop down, the heroes jump up with "!", the golden rod turns into the cage, and she gloats while a sparkle thread drains Piper's magic. Then she flies off toward the castle with Piper waving through the bars.
+     - **react** (5 s): the heroes' speech bubbles appear, then they run off to the right and the screen fades to black.
+     - **letter:** the envelope's wax seal cracks, the letter unfolds and its text appears word by word (`VILLAIN_NAME` is used in it).
+       - "Tap to begin ▶" pulses at the bottom of the letter.
+       - A tap or key press ends the scene (a tap during the reveal shows all the text at once). Otherwise it ends by itself 10 s after the text is fully shown.
+       - The letter then dissolves into golden sparkles over Level 1, and the hearts and touch buttons fade in.
 2. **World 1: Sky Islands** (`'playing'`, `currentWorld = 1`): reach the glowing portal standing on the ground floor at the end of the level (x ≈ 4450). There are no enemies within 300px of it.
 3. **Portal transition** (`'portal'`, ~3 s):
    - Input, enemies and damage stop, and the HUD and touch buttons hide.
@@ -74,6 +92,7 @@ Each pet is a reusable draw function: `drawFireFox / drawIceDog / drawLightningC
 `loadWorld(n)` swaps the platforms, sets `worldW`, and resets enemies and projectiles for a world.
 
 ### Testing shortcuts
+- `?intro=1`: play the story intro as Penelope. Sound starts after the first tap or key press.
 - `?portal=1`: start as Penelope on the ground next to the portal.
 - `?pet=1`: jump straight to pet select as Penelope.
 - `?cutscene=1`: start directly at the World 2 cutscene as Penelope with the Fire Fox.
@@ -156,7 +175,8 @@ There is no prison key. Piper uses her returned magic to break out of the cage h
   - Play one with `Sound.play('name')`.
   - Audio unlocks on the first tap or key press, as iPad requires.
   - A speaker button at the top left mutes and unmutes, and the setting is remembered.
-  - Cutscene sounds are timed in `CUTSCENE_SOUNDS`, and victory sounds in the cue list inside `Victory.start()`.
+  - Long background sounds (music box, wind) are played through `onBus()` so `Sound.stopMusic()` can cut them off when a cutscene is skipped.
+  - Intro sounds are timed in `INTRO_SOUNDS`, Level 2 cutscene sounds in `CUTSCENE_SOUNDS`, and victory sounds in the cue list inside `Victory.start()`.
   - **Every new feature needs sound effects.** Add them to the `SFX` table so they respect the mute button.
 - Deployed on Netlify at **https://the3ps.netlify.app/** (auto-deploys from the `main` branch on push).
 - **Always `git add`, commit with a clear message, and `git push origin main` at the end of every task.**

@@ -177,6 +177,20 @@ const Sound = (() => {
   };
   let muted = store.get('3ps_muted') === '1';
   const lastPlayed = {};
+  // Long background sounds (music box, wind) go to a "music bus" so they can be
+  // cut off when a cutscene is skipped. Everything else goes straight to master.
+  let bus = null, routeToBus = false;
+  const dest = () => (routeToBus && bus) ? bus : master;
+  function onBus(fn) {
+    bus = ac.createGain(); bus.gain.value = 1; bus.connect(master);
+    routeToBus = true;
+    try { fn(); } finally { routeToBus = false; }
+  }
+  function stopMusic() {
+    if (!ac || !bus) return;
+    bus.gain.setTargetAtTime(0, ac.currentTime, 0.05);
+    bus = null;
+  }
 
   function unlock() {
     if (!ac) {
@@ -206,7 +220,7 @@ const Sound = (() => {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(master);
+    o.connect(g); g.connect(dest());
     o.start(t); o.stop(t + dur + 0.02);
   }
 
@@ -221,7 +235,7 @@ const Sound = (() => {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.05, dur / 3));
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f); f.connect(g); g.connect(master);
+    src.connect(f); f.connect(g); g.connect(dest());
     src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
   }
 
@@ -239,7 +253,7 @@ const Sound = (() => {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(f); f.connect(g); g.connect(master);
+    o.connect(f); f.connect(g); g.connect(dest());
     o.start(t); o.stop(t + dur + 0.02);
   }
 
@@ -268,6 +282,24 @@ const Sound = (() => {
     petFire:    () => { noise(0.22, 0.14, 'bandpass', 600, 1800, 0, 2); tone('sawtooth', 180, 90, 0.2, 0.06); },
     petShard:   () => notes([[2093, 0.08, 0], [2637, 0.12, 0.04]], 'sine', 0.1),
     petBolt:    () => { noise(0.15, 0.16, 'highpass', 3000); tone('square', 1800, 200, 0.12, 0.07); },
+    // ── Intro cutscene ──
+    musicBox:   () => onBus(() => {
+      // Cheerful music-box tune (two phrases, played twice) over a soft bass
+      const mel = [784, 659, 698, 784, 880, 784, 659, 523,  587, 659, 698, 659, 587, 523, 587, 784,
+                   784, 659, 698, 784, 1047, 988, 880, 784,  698, 659, 587, 659, 523, 523, 659, 523];
+      mel.forEach((f, i) => { tone('sine', f * 2, f * 2, 0.5, 0.07, i * 0.3); tone('triangle', f, f, 0.3, 0.05, i * 0.3); });
+      [262, 196, 220, 175, 262, 196, 175, 262].forEach((f, i) => tone('triangle', f / 2, f / 2, 1.1, 0.06, i * 1.2));
+    }),
+    wind:       () => onBus(() => { noise(4.5, 0.12, 'bandpass', 300, 900, 0, 1.5); noise(4, 0.08, 'bandpass', 700, 250, 0.8, 2); }),
+    thunder:    () => { noise(2.2, 0.35, 'lowpass', 400, 60); tone('sine', 55, 35, 1.8, 0.2); },
+    zap:        () => { tone('sawtooth', 1800, 200, 0.25, 0.1); noise(0.3, 0.15, 'highpass', 3000); tone('sine', 2400, 3200, 0.4, 0.08, 0.05); },
+    cageSnap:   () => { tone('triangle', 900, 880, 0.6, 0.15); tone('triangle', 1350, 1330, 0.5, 0.08); noise(0.08, 0.2, 'highpass', 2500); },
+    gasp:       () => { noise(0.35, 0.18, 'bandpass', 1800, 2600, 0, 3); voice(500, 700, 0.2, 0.15, 0.02, 1600); },
+    footsteps:  () => { for (let i = 0; i < 8; i++) noise(0.06, 0.16, 'lowpass', 700, 300, i * 0.18); },
+    paper:      () => { noise(0.35, 0.12, 'highpass', 2500, 5000); noise(0.2, 0.08, 'bandpass', 3000, 1500, 0.3); },
+    sealCrack:  () => { noise(0.05, 0.3, 'highpass', 1500); noise(0.08, 0.2, 'bandpass', 900, 900, 0.05, 2); },
+    unfurl:     () => { noise(0.5, 0.08, 'highpass', 3000, 6000); notes([[880, 0.4, 0.1], [1109, 0.4, 0.22], [1319, 0.5, 0.34], [1760, 0.8, 0.46]], 'sine', 0.09); },
+    dissolve:   () => { for (let i = 0; i < 14; i++) tone('sine', 1500 + Math.random() * 2500, 1800 + Math.random() * 2000, 0.3, 0.035, i * 0.07); },
     // ── Boss fight ──
     bossWhoosh: () => { noise(0.9, 0.2, 'bandpass', 200, 2500, 0, 2); tone('sine', 80, 40, 0.9, 0.2); },
     fightHit:   () => { tone('square', 150, 60, 0.35, 0.25); noise(0.3, 0.25, 'lowpass', 3000, 300); notes([[523, 0.2, 0.05], [784, 0.35, 0.05]], 'sawtooth', 0.08); },
@@ -346,7 +378,7 @@ const Sound = (() => {
   }
   window.addEventListener('keydown', e => { if (e.code === 'KeyM') toggleMute(); });
 
-  return { play, toggleMute, drawButton, hitButton, unlock, get muted() { return muted; } };
+  return { play, stopMusic, toggleMute, drawButton, hitButton, unlock, get muted() { return muted; } };
 })();
 
 // ═══════════════════════════════════════════════════════════════
@@ -3217,7 +3249,7 @@ const SelectScreen = (() => {
     const px = rawX / _cssScale, py = rawY / _cssScale;
     const ch = hitTest(px, py);
     if (e.type === 'mousemove' || e.type === 'touchmove') { hovered = ch; return; }
-    if (ch) { Sound.unlock(); Sound.play('select'); selectCharacter(ch); }
+    if (ch) { Sound.unlock(); Sound.play('select'); IntroCutscene.start(ch); }   // intro, then Level 1
   }
 
   canvas.addEventListener('click',     onPointer);
@@ -4609,7 +4641,8 @@ function drawVillain(x, y, size, t, opts = {}) {
 // ═══════════════════════════════════════════════════════════════
 // mood: 'scared' (default) | 'cringe' (eyes squeezed shut) | 'hope' (gasp, bright eyes)
 //       | 'happy' (big smile, arms up) | 'glow' (arms out, magic returning)
-function drawPiper(x, y, size, t, mood = 'scared') {
+// wingGlow 0..1 dims her wings (her magic being stolen)
+function drawPiper(x, y, size, t, mood = 'scared', wingGlow = 1) {
   const s = size / 100;
   ctx.save();
   ctx.translate(x, y);
@@ -4623,7 +4656,9 @@ function drawPiper(x, y, size, t, mood = 'scared') {
       ctx.save();
       ctx.translate(side * 6, oy);
       ctx.rotate(side * (0.5 + flap));
-      ctx.fillStyle = `hsla(${(t * 70 + hueOff + (side > 0 ? 40 : 0)) % 360},85%,80%,0.55)`;
+      ctx.fillStyle = wingGlow < 1
+        ? `hsla(${(t * 70 + hueOff + (side > 0 ? 40 : 0)) % 360},${Math.round(85 * wingGlow)}%,${Math.round(55 + 25 * wingGlow)}%,${0.25 + 0.3 * wingGlow})`
+        : `hsla(${(t * 70 + hueOff + (side > 0 ? 40 : 0)) % 360},85%,80%,0.55)`;
       ctx.beginPath(); ctx.ellipse(side * rx * 0.75, -4, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1;
       ctx.stroke();
@@ -4748,7 +4783,7 @@ function drawBirdcage(x, y, scale, t, sway, opts = {}) {
 
   const piperY = 112 - (opts.lift || 0);
   if (opts.glow) drawGlow(0, piperY - 10, 40 + opts.glow * 30, '253,230,138', opts.glow * 0.8);
-  drawPiper(0, piperY, 66, t, opts.mood);
+  drawPiper(0, piperY, 66, t, opts.mood, opts.wingGlow ?? 1);
 
   // Dome
   ctx.strokeStyle = gold; ctx.lineWidth = 3;
@@ -6273,6 +6308,753 @@ const Level3 = (() => {
 })();
 
 // ═══════════════════════════════════════════════════════════════
+//  PICNIC SCENE  (intro scenes A–C share this sunny / stormy hillside)
+//  storm 0..1 darkens the sky, dims the sun, fades the rainbow and shows the
+//  distant castle. Backdrops are pre-rendered once.
+// ═══════════════════════════════════════════════════════════════
+const PicnicScene = (() => {
+  let day = null, storm = null, rainbow = null, hill = null;
+  const BLANKET_Y = 412;                       // seated characters are clipped at this line
+  const SEAT = { penelope: 380, parker: 468, piper: 565 };
+  const SEATED_CY = 402, STAND_CY = 378;       // hero centre y (scale 1.6) seated / standing
+  const HERO_SCALE = 1.6;
+
+  function mk(draw) {
+    const c = document.createElement('canvas');
+    c.width = NATIVE_W; c.height = NATIVE_H;
+    draw(c.getContext('2d'));
+    return c;
+  }
+
+  function build() {
+    day = mk(g => {
+      const gr = g.createLinearGradient(0, 0, 0, NATIVE_H);
+      gr.addColorStop(0, '#60a5fa'); gr.addColorStop(0.55, '#bae6fd'); gr.addColorStop(1, '#e0f2fe');
+      g.fillStyle = gr; g.fillRect(0, 0, NATIVE_W, NATIVE_H);
+    });
+    storm = mk(g => {
+      const gr = g.createLinearGradient(0, 0, 0, NATIVE_H);
+      gr.addColorStop(0, '#17132e'); gr.addColorStop(0.55, '#3b2f5c'); gr.addColorStop(1, '#5b4a6e');
+      g.fillStyle = gr; g.fillRect(0, 0, NATIVE_W, NATIVE_H);
+    });
+    rainbow = mk(g => {
+      g.globalAlpha = 0.5; g.lineWidth = 13;
+      ['#f87171', '#fb923c', '#facc15', '#4ade80', '#60a5fa', '#a78bfa'].forEach((c, i) => {
+        g.strokeStyle = c; g.beginPath(); g.arc(500, 440, 360 - i * 13, Math.PI, 0); g.stroke();
+      });
+    });
+    hill = mk(g => {
+      // Distant rolling hills
+      g.fillStyle = '#86efac';
+      g.beginPath(); g.moveTo(0, 330);
+      for (let x = 0; x <= NATIVE_W; x += 50) g.lineTo(x, 318 + Math.sin(x * 0.011) * 16);
+      g.lineTo(NATIVE_W, NATIVE_H); g.lineTo(0, NATIVE_H); g.closePath(); g.fill();
+      // Main hill
+      g.fillStyle = '#4ade80';
+      g.beginPath(); g.moveTo(0, 392); g.quadraticCurveTo(470, 318, NATIVE_W, 384); g.lineTo(NATIVE_W, NATIVE_H); g.lineTo(0, NATIVE_H); g.closePath(); g.fill();
+      g.fillStyle = '#22c55e';
+      g.beginPath(); g.moveTo(0, 452); g.quadraticCurveTo(470, 420, NATIVE_W, 450); g.lineTo(NATIVE_W, NATIVE_H); g.lineTo(0, NATIVE_H); g.closePath(); g.fill();
+      // Trees
+      for (const [tx, ty, s] of [[110, 372, 1], [800, 366, 1.15], [205, 360, 0.7]]) {
+        g.fillStyle = '#92400e'; g.fillRect(tx - 6 * s, ty - 50 * s, 12 * s, 54 * s);
+        for (const [dx, dy, r, c] of [[0, -78, 34, '#15803d'], [-24, -60, 26, '#16a34a'], [24, -60, 26, '#16a34a'], [0, -98, 22, '#22c55e']]) {
+          g.fillStyle = c; g.beginPath(); g.arc(tx + dx * s, ty + dy * s, r * s, 0, Math.PI * 2); g.fill();
+        }
+      }
+      // Flowers
+      const fc = ['#f472b6', '#facc15', '#ffffff', '#c084fc', '#fb7185'];
+      for (let i = 0; i < 70; i++) {
+        const fx = (i * 137 + 31) % NATIVE_W, fy = 400 + (i * 53) % 100;
+        if (fx > 270 && fx < 690 && fy < 440) continue;           // keep the blanket area clear
+        g.fillStyle = fc[i % fc.length];
+        for (let p = 0; p < 4; p++) { g.beginPath(); g.arc(fx + Math.cos(p * 1.57) * 2.6, fy + Math.sin(p * 1.57) * 2.6, 2.2, 0, Math.PI * 2); g.fill(); }
+        g.fillStyle = '#fde047'; g.beginPath(); g.arc(fx, fy, 1.6, 0, Math.PI * 2); g.fill();
+      }
+      // Red-and-white checkered picnic blanket (a trapezoid seen in perspective)
+      g.save();
+      g.beginPath(); g.moveTo(312, 388); g.lineTo(650, 388); g.lineTo(682, 434); g.lineTo(282, 434); g.closePath();
+      g.fillStyle = '#fff'; g.fill(); g.clip();
+      g.fillStyle = '#dc2626';
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 22; c++) if ((r + c) % 2 === 0) g.fillRect(280 + c * 19 - r * 4, 388 + r * 11.5, 19, 11.5);
+      g.restore();
+      g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(284, 432, 396, 4);
+    });
+  }
+
+  const CLOUDS = [[120, 70, 1], [380, 110, 0.8], [620, 60, 1.1], [820, 130, 0.9], [-80, 150, 0.7]];
+  function mixRGB(a, b, k) { return `rgb(${Math.round(lerp(a[0], b[0], k))},${Math.round(lerp(a[1], b[1], k))},${Math.round(lerp(a[2], b[2], k))})`; }
+
+  function drawSky(t, storm01) {
+    if (!day) build();
+    ctx.drawImage(day, 0, 0);
+    if (storm01 > 0) { ctx.globalAlpha = storm01; ctx.drawImage(storm, 0, 0); ctx.globalAlpha = 1; }
+    // Sun, dimming behind the creeping shadow
+    const sunA = 1 - storm01 * 0.85;
+    drawGlow(150, 90, 110, '253,224,71', 0.55 * sunA);
+    ctx.globalAlpha = sunA;
+    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(150, 90, 38, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    if (storm01 < 1) { ctx.globalAlpha = 1 - storm01; ctx.drawImage(rainbow, 0, 0); ctx.globalAlpha = 1; }
+    // Distant dark castle on a mountain (appears with the storm)
+    if (storm01 > 0) {
+      ctx.globalAlpha = storm01;
+      ctx.fillStyle = '#231b38';
+      ctx.beginPath(); ctx.moveTo(680, 340); ctx.lineTo(790, 228); ctx.lineTo(830, 250); ctx.lineTo(900, 300); ctx.lineTo(900, 340); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#120d22';
+      ctx.fillRect(768, 196, 44, 36); ctx.fillRect(762, 180, 12, 52); ctx.fillRect(806, 184, 12, 48); ctx.fillRect(783, 168, 14, 30);
+      _tri([760, 180], [776, 180], [768, 164], '#120d22'); _tri([804, 184], [820, 184], [812, 168], '#120d22'); _tri([781, 168], [799, 168], [790, 150], '#120d22');
+      ctx.fillStyle = 'rgba(251,191,36,0.8)'; ctx.fillRect(788, 186, 3, 5); ctx.fillRect(766, 200, 3, 5);
+      ctx.globalAlpha = 1;
+    }
+    // Drifting clouds: white → grey-purple
+    const col = mixRGB([255, 255, 255], [107, 96, 128], storm01);
+    ctx.fillStyle = col;
+    for (const [cx0, cy, s] of CLOUDS) {
+      const cx = ((cx0 + t * (8 + storm01 * 30) * s) % (NATIVE_W + 260)) - 130;
+      for (const [dx, dy, r] of [[0, 0, 26], [26, -10, 30], [54, 0, 24], [26, 8, 24]]) {
+        ctx.beginPath(); ctx.arc(cx + dx * s, cy + dy * s, r * s, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+
+  function drawGround(storm01) {
+    ctx.drawImage(hill, 0, 0);
+    if (storm01 > 0) { ctx.fillStyle = `rgba(30,20,60,${storm01 * 0.38})`; ctx.fillRect(0, 300, NATIVE_W, NATIVE_H - 300); }
+  }
+
+  // Distant birds and butterflies (fade out with the storm)
+  function drawCritters(t, alpha) {
+    if (alpha <= 0) return;
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const bx = ((t * 30 + i * 260) % (NATIVE_W + 100)) - 50, by = 150 + i * 22 + Math.sin(t * 2 + i) * 6;
+      const f = Math.sin(t * 9 + i) * 4;
+      ctx.beginPath(); ctx.moveTo(bx - 7, by - f); ctx.lineTo(bx, by); ctx.lineTo(bx + 7, by - f); ctx.stroke();
+    }
+    for (let i = 0; i < 3; i++) {
+      const bx = [180, 720, 250][i] + Math.sin(t * 0.7 + i * 2) * 40, by = [420, 410, 470][i] + Math.sin(t * 1.3 + i) * 14;
+      const f = Math.abs(Math.sin(t * 12 + i));
+      ctx.fillStyle = ['#f472b6', '#facc15', '#a78bfa'][i];
+      ctx.beginPath(); ctx.ellipse(bx - 3 * f, by, 3.5 * f + 0.5, 3, 0, 0, Math.PI * 2); ctx.ellipse(bx + 3 * f, by, 3.5 * f + 0.5, 3, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Picnic food in front of the characters
+  function drawFood(t) {
+    // Basket
+    ctx.fillStyle = '#b45309'; ctx.roundRect(300, 404, 46, 26, 5); ctx.fill();
+    ctx.strokeStyle = '#78350f'; ctx.lineWidth = 1.2;
+    for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(300, 404 + k * 6.5); ctx.lineTo(346, 404 + k * 6.5); ctx.stroke(); }
+    ctx.strokeStyle = '#92400e'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(323, 406, 17, Math.PI, 0); ctx.stroke();
+    ctx.fillStyle = '#dc2626'; ctx.fillRect(305, 400, 14, 6);
+    // Sandwich plate
+    ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.ellipse(424, 426, 22, 6, 0, 0, Math.PI * 2); ctx.fill();
+    for (const dx of [-8, 8]) { _tri([424 + dx - 9, 425], [424 + dx + 9, 425], [424 + dx, 413], '#fde68a'); ctx.fillStyle = '#4ade80'; ctx.fillRect(424 + dx - 7, 422, 14, 2); }
+    // Frosted layer cake with slices cut
+    ctx.fillStyle = '#fbcfe8'; ctx.beginPath(); ctx.ellipse(520, 426, 26, 7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fef3c7'; ctx.fillRect(500, 402, 40, 22);
+    ctx.fillStyle = '#f472b6'; ctx.fillRect(500, 410, 40, 3);
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(520, 402, 20, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.moveTo(520, 402); ctx.lineTo(540, 400); ctx.lineTo(540, 424); ctx.lineTo(520, 424); ctx.closePath(); ctx.fill();   // cut face
+    ctx.fillStyle = '#f472b6'; ctx.fillRect(520, 410, 20, 3);
+    ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(510, 398, 3, 0, Math.PI * 2); ctx.fill();
+    // Lemonade pitcher and glass
+    ctx.fillStyle = 'rgba(224,242,254,0.85)'; ctx.roundRect(598, 396, 22, 32, 4); ctx.fill();
+    ctx.fillStyle = '#fde047'; ctx.fillRect(600, 404, 18, 22);
+    ctx.strokeStyle = 'rgba(224,242,254,0.95)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(621, 410, 6, -1.2, 1.2); ctx.stroke();
+    ctx.fillStyle = 'rgba(224,242,254,0.85)'; ctx.fillRect(628, 414, 11, 14);
+    ctx.fillStyle = '#fde047'; ctx.fillRect(629, 418, 9, 9);
+    // Fruit: apples and grapes
+    for (const [fx, c] of [[356, '#ef4444'], [368, '#84cc16']]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(fx, 426, 6, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = '#7c3aed';
+    for (const [gx, gy] of [[648, 424], [654, 424], [651, 419], [645, 419], [657, 419]]) { ctx.beginPath(); ctx.arc(gx, gy, 3, 0, Math.PI * 2); ctx.fill(); }
+  }
+
+  // Seated hero: drawn standing but clipped at the blanket line (legs hidden), with a snack
+  function drawSeatedHero(ch, x, t, bob, food, bitePhase) {
+    const cy = SEATED_CY + bob;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x - 70, 0, 140, BLANKET_Y); ctx.clip();
+    drawHeroAt(x, cy, HERO_SCALE, Math.sin(t * 1.3 + x) * 0.03, ch, t);
+    ctx.restore();
+    // Snack moving between lap and mouth
+    const up = bitePhase < 0.35 ? Math.sin(bitePhase / 0.35 * Math.PI) : 0;
+    const fx = x + 14, fy = lerp(cy + 6, cy - 20, up);
+    if (food === 'sandwich') { _tri([fx - 7, fy + 4], [fx + 7, fy + 4], [fx, fy - 6], '#fde68a'); ctx.fillStyle = '#4ade80'; ctx.fillRect(fx - 5, fy + 1, 10, 2); }
+    else { ctx.fillStyle = '#fef3c7'; ctx.beginPath(); ctx.moveTo(fx - 7, fy + 5); ctx.lineTo(fx + 7, fy + 5); ctx.lineTo(fx + 7, fy - 5); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#f472b6'; ctx.fillRect(fx - 3, fy, 10, 2); ctx.fillStyle = '#fff'; ctx.fillRect(fx, fy - 6, 7, 2); }
+  }
+
+  function drawSeatedPiper(t, bob, mood = 'happy', alpha = 1) {
+    if (alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath(); ctx.rect(SEAT.piper - 60, 0, 120, BLANKET_Y); ctx.clip();
+    drawPiper(SEAT.piper, 388 + bob, 50, t * 1.6, mood);
+    ctx.restore();
+  }
+
+  return { drawSky, drawGround, drawCritters, drawFood, drawSeatedHero, drawSeatedPiper, SEAT, SEATED_CY, STAND_CY, HERO_SCALE };
+})();
+
+// ═══════════════════════════════════════════════════════════════
+//  LETTER SCENE  (intro scene D) — envelope opens, letter unfolds, text appears
+//  word by word. Ends on tap/key once the text is shown, or 10 s after that.
+// ═══════════════════════════════════════════════════════════════
+const LetterScene = (() => {
+  const RECT = { x: 150, y: 54, w: 600, h: 398 };     // full letter (fits between the letterbox bars)
+  const WORD_MS = 110, TEXT_START = 4000;
+  let layout = null;          // { size, lineH, lines: [[word,...],...], total }
+  let shownAll = false, revealAllAt = Infinity;
+
+  function letterText() {
+    return {
+      greeting: 'Penelope and Parker -',
+      body: `you must go rescue Piper the Fairy from ${VILLAIN_NAME} the Witch! Restore her magic powers and rid the enchanted forests of the witch's evil minions! Please save our kingdom!`,
+    };
+  }
+
+  // Wrap the text to the letter, shrinking the font until it fits (computed once)
+  function computeLayout() {
+    const { greeting, body } = letterText();
+    const maxW = RECT.w - 110, maxH = RECT.h - 150;
+    for (let size = 28; size >= 14; size--) {
+      ctx.font = `italic ${size}px Georgia`;
+      const lines = [greeting.split(' ')];
+      let cur = [];
+      for (const w of body.split(' ')) {
+        const test = [...cur, w].join(' ');
+        if (ctx.measureText(test).width > maxW && cur.length) { lines.push(cur); cur = [w]; }
+        else cur.push(w);
+      }
+      if (cur.length) lines.push(cur);
+      const lineH = size * 1.45;
+      const h = lines.length * lineH + lineH * 0.5;        // + gap after the greeting
+      if (h <= maxH) return { size, lineH, lines, total: lines.reduce((a, l) => a + l.length, 0) };
+    }
+    return null;
+  }
+
+  function start() { layout = null; shownAll = false; revealAllAt = Infinity; }
+  function revealEnd() { return Math.min(revealAllAt, TEXT_START + (layout ? layout.total : 40) * WORD_MS); }
+  function textDone(le) { return le >= revealEnd(); }
+  function autoEndAt() { return revealEnd() + 10000; }
+  // Tap: during the reveal shows everything at once; returns true when the scene should end
+  function tap(le) {
+    if (le < TEXT_START) return false;
+    if (!textDone(le)) { revealAllAt = le; return false; }
+    return true;
+  }
+
+  function drawEnvelope(cx, cy, flapK, sealCracked, t) {
+    const w = 220, h = 140;
+    drawGlow(cx, cy, 170, '253,230,138', 0.25 + 0.08 * Math.sin(t * 3), 120);
+    ctx.fillStyle = '#e7d7b5'; ctx.fillRect(cx - w / 2, cy - h / 2, w, h);               // back
+    return () => {                                                                       // front, drawn after the letter
+      ctx.fillStyle = '#f3e6c8';
+      ctx.beginPath(); ctx.moveTo(cx - w / 2, cy - h / 2); ctx.lineTo(cx, cy + 6); ctx.lineTo(cx + w / 2, cy - h / 2); ctx.lineTo(cx + w / 2, cy + h / 2); ctx.lineTo(cx - w / 2, cy + h / 2); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#c9b48a'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(cx - w / 2, cy + h / 2); ctx.lineTo(cx, cy + 6); ctx.lineTo(cx + w / 2, cy + h / 2); ctx.stroke();
+      // Flap: folds down (closed) → up (open)
+      const tipY = cy - h / 2 + 80 * (1 - 2 * flapK);
+      ctx.fillStyle = flapK < 0.5 ? '#efe0bf' : '#dccaa2';
+      ctx.beginPath(); ctx.moveTo(cx - w / 2, cy - h / 2); ctx.lineTo(cx, tipY); ctx.lineTo(cx + w / 2, cy - h / 2); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#c9b48a'; ctx.stroke();
+      // Red wax seal with a crown
+      if (flapK < 0.5) {
+        const sy = tipY - 4;
+        for (const [half, dx] of [[0, sealCracked ? -5 : 0], [1, sealCracked ? 5 : 0]]) {
+          ctx.save();
+          ctx.beginPath(); ctx.rect(half ? cx : cx - 30, sy - 30, 30, 60); ctx.clip();
+          ctx.translate(dx, sealCracked ? 3 : 0);
+          ctx.fillStyle = '#b91c1c'; ctx.beginPath(); ctx.arc(cx, sy, 18, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#7f1d1d'; ctx.beginPath(); ctx.arc(cx, sy, 13, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fca5a5';
+          ctx.beginPath(); ctx.moveTo(cx - 8, sy + 5); ctx.lineTo(cx - 8, sy - 4); ctx.lineTo(cx - 4, sy); ctx.lineTo(cx, sy - 7); ctx.lineTo(cx + 4, sy); ctx.lineTo(cx + 8, sy - 4); ctx.lineTo(cx + 8, sy + 5); ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+      }
+    };
+  }
+
+  function drawLetterPaper(r, alpha, t) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    drawGlow(r.x + r.w / 2, r.y + r.h / 2, r.w * 0.7, '253,230,138', 0.3, r.h * 0.7);
+    ctx.fillStyle = '#f5e6c4'; ctx.roundRect(r.x, r.y, r.w, r.h, 8); ctx.fill();
+    ctx.fillStyle = 'rgba(180,140,80,0.12)';
+    ctx.fillRect(r.x, r.y + r.h * 0.33, r.w, 2); ctx.fillRect(r.x, r.y + r.h * 0.66, r.w, 2);   // fold creases
+    // Golden ornamental border
+    if (r.w > 120) {
+      ctx.strokeStyle = '#ca8a04'; ctx.lineWidth = 3;
+      ctx.strokeRect(r.x + 14, r.y + 14, r.w - 28, r.h - 28);
+      ctx.strokeStyle = '#eab308'; ctx.lineWidth = 1.2;
+      ctx.strokeRect(r.x + 21, r.y + 21, r.w - 42, r.h - 42);
+      for (const [cx, cy] of [[r.x + 14, r.y + 14], [r.x + r.w - 14, r.y + 14], [r.x + 14, r.y + r.h - 14], [r.x + r.w - 14, r.y + r.h - 14]]) {
+        drawStar(ctx, cx, cy, 9, 4, '#eab308');
+        ctx.fillStyle = '#ca8a04'; ctx.beginPath(); ctx.arc(cx, cy, 3, 0, Math.PI * 2); ctx.fill();
+      }
+      // Twinkles around the letter
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + t * 0.3;
+        const sx = r.x + r.w / 2 + Math.cos(a) * (r.w / 2 + 14), sy = r.y + r.h / 2 + Math.sin(a) * (r.h / 2 + 10);
+        ctx.globalAlpha = alpha * (0.4 + 0.5 * Math.abs(Math.sin(t * 3 + i)));
+        drawStar(ctx, sx, sy, 5, 4, '#fde68a');
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawText(le, alpha) {
+    if (!layout) layout = computeLayout();
+    if (!layout) return;
+    const shown = le >= revealAllAt ? layout.total : Math.max(0, Math.floor((le - TEXT_START) / WORD_MS));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#4a2c12';
+    ctx.textBaseline = 'top';
+    let n = 0;
+    let y = RECT.y + 52;
+    layout.lines.forEach((words, li) => {
+      ctx.font = li === 0 ? `bold italic ${layout.size}px Georgia` : `italic ${layout.size}px Georgia`;
+      let x = RECT.x + 55;
+      for (const w of words) {
+        if (n >= shown) break;
+        ctx.fillText(w, x, y);
+        x += ctx.measureText(w + ' ').width;
+        n++;
+      }
+      y += layout.lineH + (li === 0 ? layout.lineH * 0.5 : 0);
+    });
+    ctx.textBaseline = 'alphabetic';
+    ctx.restore();
+  }
+
+  // Draws scene D at local time le. dissolveK 0..1 fades the letter into sparkles.
+  function draw(le, t, dissolveK = 0) {
+    if (dissolveK === 0) {
+      ctx.fillStyle = '#05030a'; ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
+      for (let i = 0; i < 14; i++) {
+        ctx.globalAlpha = 0.2 + 0.3 * Math.abs(Math.sin(t * 1.5 + i * 1.3));
+        drawStar(ctx, (i * 197 + 41) % NATIVE_W, (i * 113 + 67) % NATIVE_H, 3, 4, '#fde68a');
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    const cx = NATIVE_W / 2;
+    // Envelope (floats in, seal cracks, flap lifts), then the letter slides out and unfolds
+    if (le < 3700) {
+      const inK = easeInOut(clamp01(le / 1200));
+      const out = clamp01((le - 3000) / 700);
+      const cy = lerp(620, 260, inK) + Math.sin(t * 2) * 5 + out * 120;
+      ctx.save();
+      ctx.globalAlpha = 1 - out;
+      const flapK = easeInOut(clamp01((le - 1700) / 500));
+      const drawFront = drawEnvelope(cx, cy, flapK, le > 1600, t);
+      if (le > 2200) {                                       // letter rising out of the pocket
+        const up = easeInOut(clamp01((le - 2200) / 900));
+        ctx.save();
+        ctx.beginPath(); ctx.rect(cx - 120, cy - 400, 240, 400 + 60); ctx.clip();
+        drawLetterPaper({ x: cx - 95, y: cy - 60 - up * 110, w: 190, h: 120 }, 1, t);
+        ctx.restore();
+      }
+      drawFront();
+      ctx.restore();
+    }
+    if (le >= 3000) {
+      const g = easeInOut(clamp01((le - 3200) / 700));
+      const small = { x: cx - 95, y: 260 - 60 - 110, w: 190, h: 120 };
+      const r = { x: lerp(small.x, RECT.x, g), y: lerp(small.y, RECT.y, g), w: lerp(small.w, RECT.w, g), h: lerp(small.h, RECT.h, g) };
+      const a = 1 - dissolveK;
+      if (le >= 3600 || g > 0) drawLetterPaper(r, a, t);
+      if (g >= 1) drawText(le, a);
+      // "Tap to begin ▶" once everything is shown
+      if (textDone(le) && dissolveK === 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.55 + 0.45 * Math.sin(t * 4);
+        ctx.fillStyle = '#92400e';
+        ctx.font = 'bold 20px Georgia';
+        ctx.textAlign = 'center';
+        ctx.fillText('Tap to begin ▶', cx, RECT.y + RECT.h - 34);
+        ctx.restore();
+      }
+    }
+  }
+
+  return { start, draw, tap, textDone, autoEndAt, RECT };
+})();
+
+// ═══════════════════════════════════════════════════════════════
+//  INTRO CUTSCENE  ('intro') — after character select, before Level 1
+//  A picnic (Penelope, Parker, Piper) → Mallilycent kidnaps Piper with a golden
+//  rod that turns into a cage → the heroes react and run off → a magical letter.
+// ═══════════════════════════════════════════════════════════════
+const INTRO_TIMELINE = (() => {
+  const scenes = [
+    { id: 'picnic', dur: 10000, fadeIn: 800 },
+    { id: 'swoop',  dur: 10500 },
+    { id: 'react',  dur: 5000, fadeOut: 700 },
+    { id: 'letter', dur: Infinity },          // ends on tap, or 10 s after the text is fully shown
+  ];
+  let start = 0;
+  for (const sc of scenes) { sc.start = start; start += sc.dur; }
+  return scenes;
+})();
+// [scene id, ms into that scene, sound]
+const INTRO_SOUNDS = [
+  ['picnic', 300, 'musicBox'], ['picnic', 1500, 'giggle'], ['picnic', 4200, 'giggle'], ['picnic', 6800, 'giggle'], ['picnic', 9000, 'giggle'],
+  ['swoop', 0, 'wind'], ['swoop', 1300, 'thunder'], ['swoop', 1600, 'bossWhoosh'], ['swoop', 1900, 'caw'], ['swoop', 2050, 'gasp'],
+  ['swoop', 3450, 'zap'], ['swoop', 4250, 'cageSnap'], ['swoop', 8350, 'laugh'], ['swoop', 8800, 'caw'], ['swoop', 9400, 'thunder'],
+  ['react', 3000, 'footsteps'], ['react', 3700, 'footsteps'],
+  ['letter', 0, 'paper'], ['letter', 1600, 'sealCrack'], ['letter', 2200, 'paper'], ['letter', 2700, 'unfurl'],
+].map(([id, at, name]) => ({ at: INTRO_TIMELINE.find(s => s.id === id).start + at, name }));
+const INTRO_DISSOLVE_MS = 1300;
+
+const IntroCutscene = (() => {
+  let t0 = 0, nextCue = 0, dissolveAt = null, lastTap = 0, skipHover = false;
+  const SKIP = { x: NATIVE_W - 100, y: 12, w: 86, h: 30 };
+  const LB = 44;                                    // letterbox bar height
+  let lbGrad = null;
+  const hearts = [];                                // floating hearts / music notes at the picnic
+  const leaves = [];                                // leaves blowing in the wind
+  let popTimes = new Set();
+
+  function start(ch) {
+    activeChar = ch;
+    player = null;
+    t0 = performance.now(); nextCue = 0; dissolveAt = null; lastTap = t0;
+    hearts.length = 0; leaves.length = 0; popTimes = new Set();
+    Boss.pops.length = 0;
+    Camera.x = 0; Camera.y = 0;
+    LetterScene.start();
+    gameState = 'intro';
+  }
+
+  // Ends the intro and hands control to Level 1 (HUD fades in)
+  function finish() {
+    if (gameState !== 'intro') return;
+    Sound.stopMusic();
+    Boss.pops.length = 0;
+    if (!player) selectCharacter(activeChar);
+    gameState = 'playing';
+    hudFadeStart = performance.now();
+  }
+
+  function beginDissolve(now) {
+    if (dissolveAt !== null) return;
+    dissolveAt = now;
+    Sound.stopMusic();
+    Sound.play('dissolve');
+    selectCharacter(activeChar);           // builds Level 1 behind the letter
+    gameState = 'intro';
+  }
+
+  // ── Scene helpers ──
+  function heroBubble(lines, x, y, w, tail, age, size = 19) {
+    if (age < 0) return;
+    const lh = size * 1.25, h = lines.length * lh + 20;
+    const pop = age < 180 ? 0.6 + 0.4 * (age / 180) : 1;
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2); ctx.scale(pop, pop); ctx.translate(-(x + w / 2), -(y + h / 2));
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1e1b4b'; ctx.lineWidth = 3;
+    const bx = Math.max(x + 26, Math.min(x + w - 26, tail.x));
+    const below = tail.y > y + h;
+    const by = below ? y + h - 2 : y + 2;
+    ctx.beginPath(); ctx.moveTo(bx - 12, by); ctx.lineTo(tail.x, tail.y); ctx.lineTo(bx + 12, by); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.roundRect(x, y, w, h, 18); ctx.fill(); ctx.stroke();
+    ctx.fillRect(bx - 10, below ? by - 5 : by, 20, 6);
+    ctx.fillStyle = '#1e1b4b';
+    ctx.font = `bold ${size}px Georgia`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    lines.forEach((ln, i) => ctx.fillText(ln, x + w / 2, y + 10 + lh * (i + 0.5)));
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.restore();
+  }
+
+  function drawHeart(x, y, s, col) {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(x, y + s * 0.35);
+    ctx.bezierCurveTo(x - s, y - s * 0.4, x - s * 0.4, y - s, x, y - s * 0.35);
+    ctx.bezierCurveTo(x + s * 0.4, y - s, x + s, y - s * 0.4, x, y + s * 0.35);
+    ctx.fill();
+  }
+
+  function updateDrawHearts() {
+    for (let i = hearts.length - 1; i >= 0; i--) {
+      const h = hearts[i];
+      h.y -= 0.6; h.x += Math.sin(h.y * 0.05 + h.seed) * 0.4; h.life -= 0.01;
+      if (h.life <= 0) { hearts.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.min(1, h.life * 1.5);
+      if (h.note) { ctx.fillStyle = h.col; ctx.font = 'bold 16px Georgia'; ctx.fillText('♪', h.x, h.y); }
+      else drawHeart(h.x, h.y, 6, h.col);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function updateDrawLeaves(storm01) {
+    if (storm01 > 0.2 && leaves.length < 18 && Math.random() < 0.25) {
+      leaves.push({ x: -20, y: 200 + Math.random() * 260, vx: 3 + Math.random() * 3, vy: -0.5 + Math.random(), rot: Math.random() * 6, col: Math.random() < 0.5 ? '#65a30d' : '#a16207' });
+    }
+    for (let i = leaves.length - 1; i >= 0; i--) {
+      const l = leaves[i];
+      l.x += l.vx; l.y += l.vy + Math.sin(l.x * 0.03) * 0.8; l.rot += 0.15;
+      if (l.x > NATIVE_W + 30) { leaves.splice(i, 1); continue; }
+      ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(l.rot);
+      ctx.fillStyle = l.col; ctx.beginPath(); ctx.ellipse(0, 0, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Mallilycent's flight path in scene B: { x, y (feet), size }
+  function malliAt(le) {
+    if (le < 1500) return null;
+    if (le < 3400) {
+      const k = easeInOut((le - 1500) / 1900), u = 1 - k;
+      const p0 = { x: 1010, y: -60 }, c = { x: 930, y: 420 }, p2 = { x: 626, y: 408 };
+      return { x: u * u * p0.x + 2 * u * k * c.x + k * k * p2.x, y: u * u * p0.y + 2 * u * k * c.y + k * k * p2.y, size: 130 };
+    }
+    if (le < 3600) return { x: 626, y: 408, size: 130 };
+    if (le < 4400) { const k = easeInOut((le - 3600) / 800); return { x: lerp(626, 670, k), y: lerp(408, 330, k), size: 130 }; }
+    if (le < 8400) return { x: 670, y: 330 + Math.sin(le / 400) * 4, size: 130 };
+    const k = easeInOut(clamp01((le - 8400) / 2100));
+    // Flies off toward the distant castle on the mountain, shrinking with distance
+    return { x: lerp(670, 785, k), y: lerp(334, 222, k) - Math.sin(k * Math.PI) * 40, size: 130 * lerp(1, 0.22, k) };
+  }
+
+  function drawGoldenRod(hand, size, t) {
+    const s = size / 130;
+    const tip = { x: hand.x - 34 * s, y: hand.y + 44 * s };
+    ctx.strokeStyle = '#ca8a04'; ctx.lineWidth = 5 * s; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(hand.x + 6 * s, hand.y - 8 * s); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2 * s;
+    ctx.beginPath(); ctx.moveTo(hand.x + 5 * s, hand.y - 8 * s); ctx.lineTo(tip.x + 1, tip.y - 1); ctx.stroke();
+    drawGlow(tip.x, tip.y, 16 * s, '253,224,71', 0.85);
+    drawStar(ctx, tip.x, tip.y, 6 * s, 4, '#fffbeb');
+    if (Math.random() < 0.35) Particles.spawn(tip.x, tip.y, { count: 1, color: '#fde047', star: true, size: 3, spread: 1.5, rise: 0.5, decay: 0.05 });
+    return tip;
+  }
+
+  // ── Scenes A–C (shared hillside) ──
+  function drawHillside(sc, le, t, now) {
+    const storm01 = sc.id === 'picnic' ? 0 : sc.id === 'swoop' ? clamp01(le / 2500) : 1;
+    const zoom = sc.id === 'picnic' ? 1 + 0.15 * easeInOut(clamp01(le / sc.dur)) : 1.15;
+    const S = PicnicScene.SEAT;
+
+    ctx.save();
+    ctx.translate(470, 390); ctx.scale(zoom, zoom); ctx.translate(-470, -390);
+    PicnicScene.drawSky(t, storm01);
+    PicnicScene.drawGround(storm01);
+    PicnicScene.drawCritters(t, 1 - storm01 * 1.5);
+
+    // Heroes: seated at the picnic → jump up in alarm (swoop 2000) → standing → run off (react 3000+)
+    const jumpK = sc.id === 'picnic' ? 0 : sc.id === 'swoop' ? clamp01((le - 2000) / 450) : 1;
+    const runX = sc.id === 'react' && le > 3000 ? (le - 3000) * 0.32 : 0;
+    const running = runX > 0;
+    for (const [ch, food, off] of [['penelope', 'sandwich', 0], ['parker', 'cake', 0.5]]) {
+      const x = S[ch] + runX * (ch === 'parker' ? 1.05 : 1);
+      if (jumpK === 0) {
+        const giggle = [...popTimes].some(pt => le - pt >= 0 && le - pt < 900) ? Math.abs(Math.sin(t * 14)) * 2.5 : 0;
+        PicnicScene.drawSeatedHero(ch, x, t, -giggle, food, (t * 0.45 + off) % 1);
+      } else {
+        const cy = lerp(PicnicScene.SEATED_CY, PicnicScene.STAND_CY, jumpK) - Math.sin(jumpK * Math.PI) * 32;
+        if (x < NATIVE_W + 60) drawHeroAt(x, cy, PicnicScene.HERO_SCALE, 0, ch, t, running ? 'run' : 'idle', running ? Math.floor(t * 9) % 6 : 0);
+        if (running && Math.random() < 0.3) Particles.spawn(x - 10, PicnicScene.STAND_CY + 40, { count: 2, color: 'rgba(214,211,209,0.8)', size: 4, rise: 0.6, spread: 1.5, decay: 0.04 });
+      }
+    }
+
+    // Piper: seated and happy → caged (from swoop 3600) → carried away
+    const m = sc.id === 'swoop' ? malliAt(le) : null;
+    if (sc.id === 'picnic') PicnicScene.drawSeatedPiper(t, Math.sin(t * 3) * 1.5, 'happy');
+    if (sc.id === 'swoop') {
+      const cageK = clamp01((le - 3600) / 700);
+      PicnicScene.drawSeatedPiper(t, 0, le > 1700 ? 'scared' : 'happy', 1 - cageK);
+      const wingGlow = 1 - 0.85 * clamp01((le - 4400) / 3000);
+      if (cageK > 0 && le < 8400) {
+        ctx.globalAlpha = cageK;
+        drawBirdcage(S.piper, 388 - 112 * 0.62, 0.62, t, Math.sin(t * 2) * 0.03, { mood: 'scared', wingGlow });
+        ctx.globalAlpha = 1;
+        // The rod's gold stretching into bars
+        if (cageK < 1) {
+          const tip = { x: 592, y: 374 };
+          ctx.strokeStyle = `rgba(250,204,21,${1 - cageK})`; ctx.lineWidth = 2.5;
+          for (let i = -4; i <= 4; i++) {
+            const bx = S.piper + i * 10.5 * 0.62;
+            ctx.beginPath(); ctx.moveTo(lerp(tip.x, bx, cageK), lerp(tip.y, 319, cageK)); ctx.lineTo(lerp(tip.x, bx, Math.min(1, cageK * 1.6)), lerp(tip.y, 411, Math.min(1, cageK * 1.6))); ctx.stroke();
+          }
+          if (Math.random() < 0.6) Particles.spawn(S.piper + (Math.random() - 0.5) * 50, 320 + Math.random() * 90, { count: 1, color: '#fef08a', star: true, size: 3, spread: 1, decay: 0.05 });
+        }
+      }
+      // Stolen magic thread: Piper → Mallilycent while she gloats
+      if (m && le >= 4400 && le < 8400) {
+        const a = { x: S.piper, y: 378 }, b = { x: m.x + 24 * m.size / 100, y: m.y - 103 * m.size / 100 };
+        for (let i = 0; i < 14; i++) {
+          const k = ((i / 14) + t * 0.35) % 1, u = 1 - k;
+          const cx = (a.x + b.x) / 2, cy = Math.min(a.y, b.y) - 40;
+          drawGlow(u * u * a.x + 2 * u * k * cx + k * k * b.x, u * u * a.y + 2 * u * k * cy + k * k * b.y, 5, i % 2 ? '253,230,138' : '244,171,252', 0.55);
+        }
+      }
+    }
+
+    // Mallilycent, golden rod, the crow
+    if (m) {
+      const vt = t;
+      drawVillain(m.x, m.y, m.size, vt, { smile: 1, headTurn: le > 4400 && le < 8400 ? 0 : 0.3 });
+      const hand = villainHandPos(m.x, m.y, m.size);
+      if (le < 3600) drawGoldenRod(hand, m.size, t);
+      if (le >= 8400) {                                          // carries the cage by its chain
+        const s = m.size / 130;
+        drawBirdcage(hand.x, hand.y, 0.62 * s, t, Math.sin(t * 3) * 0.12, { mood: 'hope', wingGlow: 0.15 });
+        if (le > 9300) {                                         // Piper waves through the bars
+          ctx.fillStyle = '#fde2e4';
+          ctx.beginPath(); ctx.arc(hand.x + 30 * s + Math.sin(t * 12) * 3 * s, hand.y + 60 * s, 3.5 * s, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      if (le < 3400 && Math.random() < 0.5) Particles.spawn(m.x, m.y - 40, { count: 1, color: Math.random() < 0.5 ? '#f97316' : '#ef4444', size: 3, spread: 1, rise: 0.4, decay: 0.03 });
+      const cs = m.size / 130;
+      drawCrow(m.x + 22 * cs, m.y - 168 * cs + Math.sin(t * 5) * 6 * cs, 46 * cs, {
+        wing: Math.sin(t * 18) * 0.7, legs: false, eyeGlow: 0.6, facingRight: le >= 8400,
+      });
+    }
+    if (sc.id === 'swoop') {
+      // "!" above the heroes
+      if (le >= 2000 && !popTimes.has('alarm')) {
+        popTimes.add('alarm');
+        bossPop('!', S.penelope, PicnicScene.STAND_CY - 70, 40, '#facc15', '#7f1d1d', 80);
+        bossPop('!', S.parker, PicnicScene.STAND_CY - 70, 40, '#facc15', '#7f1d1d', 80);
+      }
+      // Flash on the rod touch
+      if (le >= 3450 && le < 3800) { ctx.fillStyle = `rgba(255,255,240,${0.85 * (1 - (le - 3450) / 350)})`; ctx.fillRect(-50, -50, NATIVE_W + 100, NATIVE_H + 100); }
+    }
+
+    PicnicScene.drawFood(t);
+    Particles.update(); Particles.draw();
+    updateDrawHearts();
+    updateDrawLeaves(storm01);
+    drawBossPops();
+
+    // Speech bubbles
+    if (sc.id === 'swoop' && le >= 4400 && le < 8400 && m) {
+      heroBubble(["Finally! I've stolen the magic", 'of Piper the Fairy!', 'Her power is all mine!'], 240, 136, 350, { x: m.x - 20, y: m.y - 100 }, le - 4400, 21);
+    }
+    if (sc.id === 'react') {
+      if (le < 2900) heroBubble(['My heavens!', 'We must save Piper!'], 150, 200, 230, { x: S.penelope, y: PicnicScene.STAND_CY - 46 }, le, 20);
+      if (le >= 1300 && le < 3000) heroBubble(["Let's go!!"], 500, 214, 170, { x: S.parker + 6, y: PicnicScene.STAND_CY - 46 }, le - 1300, 22);
+    }
+    ctx.restore();
+
+    // Picnic giggles: hearts, notes and "ha ha!" pops
+    if (sc.id === 'picnic') {
+      if (Math.random() < 0.05) {
+        const who = [S.penelope, S.parker, S.piper][Math.floor(Math.random() * 3)];
+        hearts.push({ x: who + (Math.random() - 0.5) * 20, y: 350, life: 1, seed: Math.random() * 6, note: Math.random() < 0.35, col: ['#f472b6', '#fb7185', '#c084fc'][Math.floor(Math.random() * 3)] });
+      }
+      for (const [pt, who] of [[1500, 'parker'], [4200, 'penelope'], [6800, 'piper'], [9000, 'parker']]) {
+        if (le >= pt && !popTimes.has(pt)) { popTimes.add(pt); bossPop('ha ha!', S[who], 318, 20, '#fff', '#db2777', 55); }
+      }
+    }
+  }
+
+  // ── Letterbox, skip button, scene fades ──
+  function drawOverlay(sc, le, e, now) {
+    if (!lbGrad) {
+      lbGrad = ctx.createLinearGradient(0, 0, 0, 12);
+      lbGrad.addColorStop(0, 'rgba(0,0,0,0.6)'); lbGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    }
+    let fa = 0;
+    if (sc.fadeIn && le < sc.fadeIn) fa = 1 - le / sc.fadeIn;
+    if (sc.fadeOut && le > sc.dur - sc.fadeOut) fa = Math.max(fa, (le - (sc.dur - sc.fadeOut)) / sc.fadeOut);
+    if (fa > 0) { ctx.fillStyle = `rgba(0,0,0,${fa})`; ctx.fillRect(0, 0, NATIVE_W, NATIVE_H); }
+
+    const lb = dissolveAt === null ? LB : LB * (1 - clamp01((now - dissolveAt) / INTRO_DISSOLVE_MS));
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, NATIVE_W, lb); ctx.fillRect(0, NATIVE_H - lb, NATIVE_W, lb);
+    // Soft inner edges
+    ctx.save(); ctx.translate(0, lb); ctx.fillStyle = lbGrad; ctx.fillRect(0, 0, NATIVE_W, 12); ctx.restore();
+    ctx.save(); ctx.translate(0, NATIVE_H - lb); ctx.scale(1, -1); ctx.fillStyle = lbGrad; ctx.fillRect(0, 0, NATIVE_W, 12); ctx.restore();
+
+    if (dissolveAt === null) {
+      const b = SKIP;
+      ctx.fillStyle = skipHover ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.18)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5;
+      ctx.roundRect(b.x, b.y, b.w, b.h, 15); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 15px Georgia';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Skip ▶', b.x + b.w / 2, b.y + b.h / 2 + 1);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    }
+  }
+
+  function frame() {
+    const now = performance.now(), e = now - t0, t = now / 1000;
+    while (nextCue < INTRO_SOUNDS.length && e >= INTRO_SOUNDS[nextCue].at) {
+      const c = INTRO_SOUNDS[nextCue++];
+      if (e - c.at < 500) {
+        if (c.name === 'wind') Sound.stopMusic();      // the music box ends as the storm rolls in
+        Sound.play(c.name);
+      }
+    }
+    let sc = INTRO_TIMELINE[0];
+    for (const s of INTRO_TIMELINE) if (e >= s.start) sc = s;
+    const le = e - sc.start;
+
+    if (sc.id !== 'letter') {
+      drawHillside(sc, le, t, now);
+    } else {
+      if (dissolveAt === null && le >= LetterScene.autoEndAt()) beginDissolve(now);
+      if (dissolveAt !== null) {
+        const dk = clamp01((now - dissolveAt) / INTRO_DISSOLVE_MS);
+        drawWorldFrozen(now);                         // Level 1 appears behind the letter
+        if (pet) pet.draw(now);
+        player.draw();
+        ctx.fillStyle = `rgba(5,3,10,${1 - dk})`; ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
+        LetterScene.draw(le, t, dk);
+        // Letter dissolving into golden sparkles
+        const R = LetterScene.RECT;
+        for (let i = 0; i < 3 && dk < 0.9; i++) {
+          Particles.spawn(Camera.x + R.x + Math.random() * R.w, Camera.y + R.y + Math.random() * R.h,
+            { count: 1, color: Math.random() < 0.5 ? '#fde047' : '#fef3c7', star: true, size: 4, spread: 1.5, rise: 1.2, decay: 0.03 });
+        }
+        if (dk >= 1) { finish(); return; }
+      } else {
+        LetterScene.draw(le, t);
+      }
+    }
+    drawOverlay(sc, le, e, now);
+  }
+
+  // ── Input: Skip (button / Escape) at any time; tap or key to finish the letter ──
+  const inSkip = p => p.x >= SKIP.x - 8 && p.x <= SKIP.x + SKIP.w + 8 && p.y >= SKIP.y - 8 && p.y <= SKIP.y + SKIP.h + 8;
+  function letterTap() {
+    const now = performance.now();
+    if (now - lastTap < 300) return;              // a tap fires touchend + click: count it once
+    lastTap = now;
+    const letter = INTRO_TIMELINE.find(s => s.id === 'letter');
+    const le = now - t0 - letter.start;
+    if (le >= 0 && dissolveAt === null && LetterScene.tap(le)) beginDissolve(now);
+  }
+  function onTap(e) {
+    if (gameState !== 'intro') return;
+    e.preventDefault();
+    if (dissolveAt === null && inSkip(eventToCanvas(e))) { finish(); return; }
+    letterTap();
+  }
+  canvas.addEventListener('click', onTap);
+  canvas.addEventListener('touchend', onTap, { passive: false });
+  canvas.addEventListener('mousemove', e => { skipHover = gameState === 'intro' && inSkip(eventToCanvas(e)); });
+  window.addEventListener('keydown', e => {
+    if (gameState !== 'intro') return;
+    if (e.code === 'Escape') { e.preventDefault(); finish(); return; }
+    if (e.code === 'Tab') return;
+    letterTap();
+  });
+
+  return { start, finish, frame };
+})();
+
+// ═══════════════════════════════════════════════════════════════
 //  GAME INIT & LOOP
 // ═══════════════════════════════════════════════════════════════
 const platforms = buildSkyIslandWorld();
@@ -6410,6 +7192,12 @@ function gameLoop() {
     requestAnimationFrame(gameLoop);
     return;
   }
+  if (gameState === 'intro') {             // story intro: only Skip / letter taps count
+    drainInput();
+    IntroCutscene.frame();
+    requestAnimationFrame(gameLoop);
+    return;
+  }
   if (gameState === 'victory' || gameState === 'level3') {
     drainInput();
     if (gameState === 'victory') Victory.frame(); else Level3.frame();
@@ -6492,10 +7280,13 @@ function gameLoop() {
 // Testing shortcuts: ?portal=1 starts next to the portal, ?pet=1 opens pet select,
 // ?cutscene=1 plays the World 2 story cutscene as Penelope with the Fire Fox,
 // ?testbat=1 starts World 1 with two test bats under the first two islands,
-// ?boss=1 starts the boss fight, ?ending=1 plays the victory sequence (both Penelope + Fire Fox)
+// ?boss=1 starts the boss fight, ?ending=1 plays the victory sequence (both Penelope + Fire Fox),
+// ?intro=1 plays the story intro as Penelope
 (function applyTestParams() {
   const q = new URLSearchParams(location.search);
-  if (q.get('boss') === '1' || q.get('ending') === '1') {
+  if (q.get('intro') === '1') {
+    IntroCutscene.start('penelope');
+  } else if (q.get('boss') === '1' || q.get('ending') === '1') {
     activeChar = 'penelope';
     selectedPet = 'fox';
     BossFight.start(true);
