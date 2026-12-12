@@ -2952,6 +2952,28 @@ function drawFireFox(x, y, size, time, facingRight = true) {
   const t = time;
   _petBegin(x, y, size, facingRight);
 
+  // Fire aura: warm glow plus a ring of flames around the whole fox
+  const glow = ctx.createRadialGradient(0, -6, 10, 0, -6, 76);
+  glow.addColorStop(0, 'rgba(253,186,116,0.6)');
+  glow.addColorStop(1, 'rgba(249,115,22,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(0, -6, 76, 0, Math.PI * 2); ctx.fill();
+  const N = 16;
+  for (let i = 0; i < N; i++) {
+    const a = i / N * Math.PI * 2;
+    let rot = a + Math.PI / 2;
+    if (rot > Math.PI) rot -= Math.PI * 2;
+    const low = Math.sin(a) > 0.4;   // flames under the fox stay small
+    const r = (7 + 2.5 * Math.sin(t * 6 + i * 1.9)) * (low ? 0.6 : 1);
+    ctx.save();
+    ctx.translate(Math.cos(a) * 46, -6 + Math.sin(a) * 52);
+    ctx.rotate(rot * 0.55 + Math.sin(t * 3 + i) * 0.12);   // lean outward but rise
+    ctx.globalAlpha = 0.9;
+    _flame(0, 0, r, t + i * 0.37);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+
   // Floating flame wisps
   for (let i = 0; i < 3; i++) {
     const ph = (t * 0.55 + i / 3) % 1;
@@ -2960,7 +2982,7 @@ function drawFireFox(x, y, size, time, facingRight = true) {
   }
   ctx.globalAlpha = 1;
 
-  // Big fluffy tail with a flame tip
+  // Big fluffy tail with a cream tip
   const wag = Math.sin(t * 3.2) * 0.14;
   ctx.save();
   ctx.translate(-24, 20); ctx.rotate(0.75 + wag);
@@ -2968,8 +2990,8 @@ function drawFireFox(x, y, size, time, facingRight = true) {
   ctx.beginPath(); ctx.ellipse(-20, 0, 23, 12, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#fb923c';
   ctx.beginPath(); ctx.ellipse(-18, -3, 17, 7, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.translate(-42, 0); ctx.rotate(-(0.75 + wag));
-  _flame(0, -2, 10, t);
+  ctx.fillStyle = '#fff7ed';
+  ctx.beginPath(); ctx.ellipse(-37, 0, 7, 8.5, 0, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 
   _petLegs([-22, -12, 0, 10], 30, '#f97316', '#431407');
@@ -3016,9 +3038,12 @@ function drawIceDog(x, y, size, time, facingRight = true) {
   ctx.translate(-26, 16); ctx.rotate(0.9 + wag);
   ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 10; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-14, -6, -24, 2); ctx.stroke();
-  for (const [by, tx, ty] of [[-5, -38, -9], [1, -42, 3], [7, -37, 13]]) {
-    _tri([-25, by - 3], [-25, by + 3], [tx, ty], '#f0f9ff');
-  }
+  // Single sharp icicle continuing the tail's curve
+  _tri([-21, 6], [-27, -2], [-40, 14], '#f0f9ff');
+  ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 1.2; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(-21, 6); ctx.lineTo(-40, 14); ctx.lineTo(-27, -2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath(); ctx.moveTo(-25, 2); ctx.lineTo(-35, 10); ctx.stroke();
   ctx.restore();
 
   _petLegs([-22, -12, 0, 10], 30, '#f8fafc', null);
