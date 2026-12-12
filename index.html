@@ -89,6 +89,14 @@ const CFG = {
   BAT_SWOOP_SPEED:   6.5,    // px per frame along the swoop curve
   BAT_REST_FRAMES:   120,    // rest at the roost (2 s) before falling asleep again
   LEVEL2_WIDTH:     4000,    // World 2 (Dark Castle) length
+  // Boss fight (frames are at 60 fps)
+  MALLI_HP:                  20,
+  CROW_HP:                   10,
+  MALLI_FIRE_FRAMES:        108,   // 1.8 s between fairy shots
+  MALLI_ENRAGED_FIRE_FRAMES: 72,   // 1.2 s once she is below half health
+  MALLI_SHOT_SPEED:         4.2,
+  CROW_DIVE_SPEED:          7.5,
+  BOSS_INTRO_FRAMES:        180,   // 3 s intro with input locked
 };
 
 const VILLAIN_NAME = 'Mallilycent';
@@ -220,6 +228,21 @@ const Sound = (() => {
   const notes = (seq, type = 'triangle', vol = 0.22) =>
     seq.forEach(([f, d, at]) => tone(type, f, f, d, vol, at));
 
+  // Voice-like "ha" syllable: sawtooth through a vowel (bandpass) filter
+  function voice(f0, f1, dur, vol, delay, formant = 900) {
+    const t = ac.currentTime + delay;
+    const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    f.type = 'bandpass'; f.frequency.value = formant; f.Q.value = 4;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(f); f.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
   const SFX = {
     jump:       () => tone('square', 330, 660, 0.14, 0.12),
     doubleJump: () => { tone('square', 500, 1000, 0.12, 0.1); tone('triangle', 1200, 1800, 0.15, 0.08, 0.05); },
@@ -245,6 +268,38 @@ const Sound = (() => {
     petFire:    () => { noise(0.22, 0.14, 'bandpass', 600, 1800, 0, 2); tone('sawtooth', 180, 90, 0.2, 0.06); },
     petShard:   () => notes([[2093, 0.08, 0], [2637, 0.12, 0.04]], 'sine', 0.1),
     petBolt:    () => { noise(0.15, 0.16, 'highpass', 3000); tone('square', 1800, 200, 0.12, 0.07); },
+    // ── Boss fight ──
+    bossWhoosh: () => { noise(0.9, 0.2, 'bandpass', 200, 2500, 0, 2); tone('sine', 80, 40, 0.9, 0.2); },
+    fightHit:   () => { tone('square', 150, 60, 0.35, 0.25); noise(0.3, 0.25, 'lowpass', 3000, 300); notes([[523, 0.2, 0.05], [784, 0.35, 0.05]], 'sawtooth', 0.08); },
+    laugh:      () => {
+      tone('sawtooth', 65, 55, 1.6, 0.08);                                   // low drone underneath
+      for (let i = 0; i < 7; i++) voice(330 - i * 22, 280 - i * 22, 0.14, 0.32, 0.12 + i * 0.17, 800 + (i % 2) * 300);
+    },
+    magicShot:  () => { tone('sine', 900, 1500, 0.25, 0.1); tone('triangle', 600, 300, 0.25, 0.07); noise(0.2, 0.05, 'highpass', 5000); },
+    malliHurt:  () => voice(500, 260, 0.3, 0.3, 0, 1000),
+    malliShout: () => { voice(420, 200, 0.6, 0.4, 0, 700); tone('sawtooth', 110, 70, 0.6, 0.08); },
+    bossHit:    () => { tone('square', 220, 110, 0.08, 0.12); noise(0.06, 0.1, 'bandpass', 1500, 1500, 0, 2); },
+    crowDive:   () => { noise(0.5, 0.18, 'bandpass', 400, 2200, 0, 3); },
+    crowHurt:   () => { voice(900, 600, 0.15, 0.25, 0, 1400); noise(0.12, 0.08, 'highpass', 3000); },
+    crowDeath:  () => { voice(800, 200, 0.7, 0.3, 0, 1200); noise(0.6, 0.15, 'lowpass', 1500, 200, 0.1); },
+    // ── Victory ──
+    charge:     () => { tone('sine', 200, 1600, 1.8, 0.16); tone('triangle', 300, 2400, 1.8, 0.06); noise(1.8, 0.06, 'bandpass', 500, 6000, 0, 3); },
+    bossExplode: () => {
+      tone('sine', 120, 30, 1.2, 0.35); noise(1.4, 0.35, 'lowpass', 4000, 150);
+      for (let i = 0; i < 10; i++) tone('sine', 1500 + Math.random() * 2500, 2000 + Math.random() * 2000, 0.25, 0.04, 0.3 + i * 0.12);
+    },
+    magicStream: () => { for (let i = 0; i < 12; i++) tone('sine', 700 + i * 90, 900 + i * 90, 0.18, 0.05, i * 0.12); },
+    piperGlow:  () => notes([[1047, 0.5, 0], [1319, 0.5, 0.12], [1568, 0.7, 0.24], [2093, 0.9, 0.36]], 'sine', 0.1),
+    cageShatter: () => {
+      noise(0.5, 0.25, 'highpass', 2000, 6000);
+      for (let i = 0; i < 9; i++) tone('triangle', 1800 + Math.random() * 2400, 900, 0.3, 0.05, i * 0.04);
+    },
+    giggle:     () => { for (let i = 0; i < 5; i++) voice(900 + (i % 2) * 120, 1100 + (i % 2) * 120, 0.09, 0.18, i * 0.11, 2000); },
+    fanfare:    () => {
+      notes([[523, 0.18, 0], [523, 0.12, 0.2], [523, 0.12, 0.34], [698, 0.5, 0.5],
+             [880, 0.18, 1.0], [784, 0.18, 1.2], [880, 0.18, 1.4], [1047, 0.9, 1.6]], 'square', 0.07);
+      notes([[262, 0.6, 0], [349, 0.6, 0.5], [440, 0.5, 1.0], [523, 1.0, 1.6]], 'triangle', 0.12);
+    },
     door:       () => notes([[392, 0.12, 0], [523, 0.12, 0.1], [659, 0.25, 0.2]], 'triangle', 0.2),
   };
 
@@ -3076,7 +3131,7 @@ function checkHeartChange(player) {
   if (player.hearts <= 0 && !_gameOver) { _gameOver = true; Sound.play('gameOver'); }
 }
 
-function drawGameOver() {
+function drawGameOver(subtitle = 'Tap or press any key to try again') {
   ctx.fillStyle = 'rgba(0,0,0,0.72)';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.textAlign = 'center';
@@ -3087,7 +3142,7 @@ function drawGameOver() {
   ctx.shadowBlur = 0;
   ctx.fillStyle = '#fff';
   ctx.font = '24px Georgia';
-  ctx.fillText('Tap or press any key to try again', canvas.width/2, canvas.height*0.56);
+  ctx.fillText(subtitle, canvas.width/2, canvas.height*0.56);
   ctx.textAlign = 'left';
 }
 
@@ -4178,32 +4233,77 @@ const BG2 = (() => {
   return { draw };
 })();
 
-// Door at the end of the placeholder level: returns to World 1 character select
+// Throne-room door at the end of Level 2: touching it starts the boss fight
 const CastleExit = {
-  x: 3860, w: 70, h: 110,
+  x: 3830, w: 100, h: 150,
   touches(p) {
-    return p.x + p.w > this.x + 10 && p.x < this.x + this.w - 10 && p.y + p.h > CFG.GROUND_Y - this.h;
+    return p.x + p.w > this.x + 14 && p.x < this.x + this.w - 14 && p.y + p.h > CFG.GROUND_Y - this.h;
   },
-  draw() {
-    if (!Camera.inView(this.x - 80, CFG.GROUND_Y - 200, 230, 200)) return;
+  draw(now = performance.now()) {
+    if (!Camera.inView(this.x - 80, CFG.GROUND_Y - 240, 260, 240)) return;
+    const t = now / 1000;
     const s = Camera.toScreen(this.x, CFG.GROUND_Y - this.h);
-    ctx.fillStyle = '#44403c';
-    ctx.roundRect(s.x - 8, s.y - 8, this.w + 16, this.h + 8, [42, 42, 0, 0]); ctx.fill();
-    ctx.fillStyle = '#5b3416';
-    ctx.roundRect(s.x, s.y, this.w, this.h, [35, 35, 0, 0]); ctx.fill();
-    ctx.strokeStyle = '#3f2410'; ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    for (let k = 1; k < 4; k++) { ctx.moveTo(s.x + this.w * k / 4, s.y + 6); ctx.lineTo(s.x + this.w * k / 4, s.y + this.h); }
-    ctx.stroke();
-    ctx.strokeStyle = '#a8a29e'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(s.x + this.w - 14, s.y + 62, 5, 0, Math.PI * 2); ctx.stroke();
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#e9d5ff';
-    ctx.font = 'bold 15px Georgia';
-    ctx.fillText('More castle coming soon!', s.x + this.w / 2, s.y - 36);
-    ctx.font = '12px Georgia';
-    ctx.fillText('Enter the door to play World 1 again', s.x + this.w / 2, s.y - 18);
-    ctx.textAlign = 'left';
+    const { w, h } = this;
+    const r = w / 2;
+    // Stone arch frame
+    ctx.fillStyle = '#3f3a4f';
+    ctx.roundRect(s.x - 14, s.y - 14, w + 28, h + 14, [r + 14, r + 14, 0, 0]); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1.5;
+    for (let k = 0; k < 7; k++) {
+      const a = Math.PI + k * Math.PI / 6;
+      ctx.beginPath();
+      ctx.moveTo(s.x + r + Math.cos(a) * r, s.y + r + Math.sin(a) * r);
+      ctx.lineTo(s.x + r + Math.cos(a) * (r + 14), s.y + r + Math.sin(a) * (r + 14));
+      ctx.stroke();
+    }
+    // Purple light leaking around the door
+    const pulse = 0.6 + 0.25 * Math.sin(t * 3);
+    drawGlow(s.x + r, s.y + h * 0.55, w * 0.9, '168,85,247', 0.35 * pulse, h * 0.7);
+    // Dark wooden planks
+    ctx.fillStyle = '#2b1a10';
+    ctx.roundRect(s.x, s.y, w, h, [r, r, 0, 0]); ctx.fill();
+    ctx.save();
+    ctx.roundRect(s.x, s.y, w, h, [r, r, 0, 0]); ctx.clip();
+    for (let k = 0; k < 5; k++) {
+      ctx.fillStyle = k % 2 ? '#3a2416' : '#33200f';
+      ctx.fillRect(s.x + k * w / 5, s.y, w / 5 - 2, h);
+      // Glowing cracks between planks
+      ctx.fillStyle = `rgba(216,180,254,${0.55 * pulse})`;
+      if (k > 0) ctx.fillRect(s.x + k * w / 5 - 2, s.y + 6, 2, h - 6);
+    }
+    // Iron bands with rivets
+    ctx.fillStyle = '#1c1917';
+    for (const by of [0.32, 0.72]) {
+      ctx.fillRect(s.x, s.y + h * by, w, 9);
+      ctx.fillStyle = '#57534e';
+      for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.arc(s.x + 8 + k * (w - 16) / 5, s.y + h * by + 4.5, 2, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = '#1c1917';
+    }
+    ctx.restore();
+    // Light spilling under the door
+    ctx.fillStyle = `rgba(192,132,252,${0.5 * pulse})`;
+    ctx.fillRect(s.x + 4, s.y + h - 3, w - 8, 3);
+    // Iron ring handle
+    ctx.strokeStyle = '#78716c'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(s.x + w - 20, s.y + h * 0.55, 7, 0, Math.PI * 2); ctx.stroke();
+    // Crow-and-skull emblem above the arch
+    const ex = s.x + r, ey = s.y - 30;
+    ctx.fillStyle = '#e7e5e4';
+    ctx.beginPath(); ctx.arc(ex, ey, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(ex - 5, ey + 5, 10, 6);
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath(); ctx.arc(ex - 3.5, ey - 1, 2.6, 0, Math.PI * 2); ctx.arc(ex + 3.5, ey - 1, 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(ex - 3, ey + 7, 1.5, 4); ctx.fillRect(ex + 1.5, ey + 7, 1.5, 4);
+    drawGlow(ex - 3.5, ey - 1, 4, '216,180,254', pulse);
+    drawGlow(ex + 3.5, ey - 1, 4, '216,180,254', pulse);
+    for (const side of [-1, 1]) {           // little crow wings spread from the skull
+      ctx.fillStyle = '#111118';
+      ctx.beginPath();
+      ctx.moveTo(ex + side * 8, ey);
+      ctx.quadraticCurveTo(ex + side * 22, ey - 14, ex + side * 30, ey - 6);
+      ctx.lineTo(ex + side * 24, ey - 2); ctx.lineTo(ex + side * 27, ey + 3); ctx.lineTo(ex + side * 18, ey + 2);
+      ctx.closePath(); ctx.fill();
+    }
   },
 };
 
@@ -4223,6 +4323,7 @@ function drawWorld2(now) {
 // ═══════════════════════════════════════════════════════════════
 const _CROW_SPECKS = Array.from({ length: 22 }, (_, i) => [((i * 37) % 60) - 32, ((i * 53) % 30) - 16, 1 + (i % 3) * 0.6]);
 const CROW_BLACK = { body: '#111118', shade: '#262636', wing: '#1b1b26', beak: '#facc15', eye: '#fde047', legs: '#facc15', sheen: 'rgba(165,180,252,0.45)' };
+const CROW_ICE   = { body: '#7dd3fc', shade: '#38bdf8', wing: '#bae6fd', beak: '#e0f2fe', eye: '#0369a1', legs: '#bae6fd', sheen: 'rgba(255,255,255,0.6)' };
 const CROW_STONE = { body: '#9ca3af', shade: '#6b7280', wing: '#8b929c', beak: '#a8a29e', eye: '#4b5563', legs: '#78716c', sheen: 'rgba(255,255,255,0.18)' };
 
 function _crowWing(p, ang, far) {
@@ -4288,7 +4389,9 @@ function drawCrow(x, y, size, opts = {}) {
   ctx.translate(x, y);
   const s = size / 70;
   ctx.scale(opts.facingRight === false ? -s : s, s);
-  if (stone < 1) _crowBody(CROW_BLACK, opts, false);
+  if (opts.rot) ctx.rotate(opts.rot);
+  if (opts.icy) _crowBody(CROW_ICE, opts, false);         // frozen by an ice arrow
+  else if (stone < 1) _crowBody(CROW_BLACK, opts, false);
   if (stone > 0) {
     const bx = -62 + stone * 124;
     ctx.save();
@@ -4308,6 +4411,11 @@ function drawCrow(x, y, size, opts = {}) {
       ctx.fillStyle = '#fef08a';
       ctx.beginPath(); ctx.arc(28, -19, 3, 0, Math.PI * 2); ctx.fill();
     }
+  }
+  if (opts.flash) {                                     // white hit flash
+    ctx.globalCompositeOperation = 'lighter';
+    drawGlow(0, -4, 44, '255,255,255', opts.flash * 0.9, 30);
+    ctx.globalCompositeOperation = 'source-over';
   }
   ctx.restore();
 }
@@ -4335,8 +4443,8 @@ function drawVillain(x, y, size, t, opts = {}) {
   ctx.translate(x, y);
   ctx.scale(s, s);
 
-  // Red aura and rising embers
-  drawGlow(0, -50, 48, '220,38,38', 0.22, 58);
+  // Red aura (brighter when enraged) and rising embers
+  drawGlow(0, -50, 48 + (opts.rage || 0) * 12, '220,38,38', 0.22 + (opts.rage || 0) * 0.4, 58);
   for (let i = 0; i < 7; i++) {
     const k = (t * 0.35 + i / 7) % 1;
     ctx.globalAlpha = Math.sin(k * Math.PI) * 0.9;
@@ -4477,6 +4585,20 @@ function drawVillain(x, y, size, t, opts = {}) {
   ctx.beginPath(); ctx.moveTo(hx, -11.6); ctx.lineTo(hx + 1.4, -9.4); ctx.lineTo(hx, -7.4); ctx.lineTo(hx - 1.4, -9.4); ctx.closePath(); ctx.fill();
   ctx.restore();
 
+  // Boss-fight effects, all additive so she lights up:
+  //  opts.orbFlash 0..1 (staff warning before a shot), opts.flash 0..1 (white hit flash),
+  //  opts.charge 0..1 (white-gold glow before she explodes)
+  if (opts.orbFlash || opts.flash || opts.charge) {
+    ctx.globalCompositeOperation = 'lighter';
+    if (opts.orbFlash) drawGlow(24, orbY, 12 + opts.orbFlash * 16, '216,180,254', opts.orbFlash);
+    if (opts.flash) drawGlow(0, -50, 34, '255,255,255', opts.flash * 0.9, 56);
+    if (opts.charge) {
+      drawGlow(0, -50, 40 + opts.charge * 40, '254,240,138', opts.charge, 60 + opts.charge * 40);
+      drawGlow(0, -50, 30, '255,255,255', opts.charge * opts.charge, 50);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
   ctx.restore();
 }
 
@@ -4485,11 +4607,14 @@ function drawVillain(x, y, size, t, opts = {}) {
 //  drawPiper(x, y, size, t): x,y = centre of her body, size ≈ full height px.
 //  Local units: height 100, centred on 0,0.
 // ═══════════════════════════════════════════════════════════════
-function drawPiper(x, y, size, t) {
+// mood: 'scared' (default) | 'cringe' (eyes squeezed shut) | 'hope' (gasp, bright eyes)
+//       | 'happy' (big smile, arms up) | 'glow' (arms out, magic returning)
+function drawPiper(x, y, size, t, mood = 'scared') {
   const s = size / 100;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
+  if (mood === 'cringe') ctx.translate(Math.sin(t * 40) * 1.2, 2);
 
   // Shimmering iridescent wings
   const flap = Math.sin(t * 9) * 0.12;
@@ -4522,11 +4647,17 @@ function drawPiper(x, y, size, t) {
     ctx.beginPath(); ctx.arc(sx, sy, 1, 0, Math.PI * 2); ctx.fill();
   }
 
-  // Arms reaching up and out to hold the bars
+  // Arms: holding the bars, or raised when happy / glowing
   ctx.strokeStyle = '#fde2e4'; ctx.lineWidth = 4; ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(-7, 6); ctx.lineTo(-18, 6);
-  ctx.moveTo(7, 6); ctx.lineTo(18, 6);
+  if (mood === 'happy' || mood === 'glow') {
+    const up = mood === 'happy' ? -14 : -4;
+    ctx.moveTo(-7, 6); ctx.lineTo(-20, up);
+    ctx.moveTo(7, 6); ctx.lineTo(20, up);
+  } else {
+    ctx.moveTo(-7, 6); ctx.lineTo(-18, 6);
+    ctx.moveTo(7, 6); ctx.lineTo(18, 6);
+  }
   ctx.stroke();
 
   // Big head
@@ -4544,33 +4675,61 @@ function drawPiper(x, y, size, t) {
   _tri([10, -38], [18, -44], [18, -34], '#f472b6');
   _tri([10, -38], [3, -44], [3, -34], '#f472b6');
 
-  // Big worried-but-hopeful eyes
-  for (const ex of [-7, 7]) {
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.ellipse(ex, -16, 4.6, 5.6, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#3b82f6';
-    ctx.beginPath(); ctx.arc(ex, -15, 3.4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath(); ctx.arc(ex, -15, 1.8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(ex - 1.2, -16.6, 1.2, 0, Math.PI * 2); ctx.fill();
+  // Eyes
+  if (mood === 'cringe') {
+    ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-10, -18); ctx.lineTo(-5, -15.5); ctx.lineTo(-10, -13);
+    ctx.moveTo(10, -18); ctx.lineTo(5, -15.5); ctx.lineTo(10, -13);
+    ctx.stroke();
+  } else {
+    const big = mood === 'scared' ? 1 : 1.12;
+    for (const ex of [-7, 7]) {
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.ellipse(ex, -16, 4.6 * big, 5.6 * big, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3b82f6';
+      ctx.beginPath(); ctx.arc(ex, -15, 3.4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath(); ctx.arc(ex, -15, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(ex - 1.2, -16.6, 1.2, 0, Math.PI * 2); ctx.fill();
+      if (mood !== 'scared') { ctx.beginPath(); ctx.arc(ex + 1.4, -13.6, 0.7, 0, Math.PI * 2); ctx.fill(); }
+    }
   }
+  // Brows: worried slope when scared/cringing, raised when hopeful/happy
   ctx.strokeStyle = '#a16207'; ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.moveTo(-11, -24); ctx.lineTo(-4, -26);
-  ctx.moveTo(11, -24); ctx.lineTo(4, -26);
+  if (mood === 'scared' || mood === 'cringe') {
+    ctx.moveTo(-11, -24); ctx.lineTo(-4, -26);
+    ctx.moveTo(11, -24); ctx.lineTo(4, -26);
+  } else {
+    ctx.moveTo(-11, -26); ctx.quadraticCurveTo(-7, -29, -3, -26.5);
+    ctx.moveTo(11, -26); ctx.quadraticCurveTo(7, -29, 3, -26.5);
+  }
   ctx.stroke();
   ctx.fillStyle = 'rgba(244,114,182,0.45)';
   ctx.beginPath(); ctx.arc(-11, -9, 3, 0, Math.PI * 2); ctx.arc(11, -9, 3, 0, Math.PI * 2); ctx.fill();
+  // Mouth
   ctx.fillStyle = '#9f1239';
-  ctx.beginPath(); ctx.ellipse(0, -7, 2, 2.6, 0, 0, Math.PI * 2); ctx.fill();   // small "o" mouth
+  if (mood === 'happy' || mood === 'glow') {
+    ctx.beginPath(); ctx.arc(0, -8.5, 4, 0.1, Math.PI - 0.1); ctx.fill();      // big open smile
+  } else if (mood === 'hope') {
+    ctx.beginPath(); ctx.ellipse(0, -7, 2.6, 3.4, 0, 0, Math.PI * 2); ctx.fill();   // gasp
+  } else if (mood === 'cringe') {
+    ctx.strokeStyle = '#9f1239'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-3, -7); ctx.lineTo(-1, -8); ctx.lineTo(1, -6.5); ctx.lineTo(3, -7.5); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.ellipse(0, -7, 2, 2.6, 0, 0, Math.PI * 2); ctx.fill();     // small "o" mouth
+  }
 
   ctx.restore();
 }
 
 // Hanging golden birdcage. x,y = the hook it hangs from; scale 1 ≈ 150px tall.
 // Pivots and sways around the hook; Piper sits inside holding the bars.
-function drawBirdcage(x, y, scale, t, sway) {
+// opts.mood → Piper's mood; opts.lift → Piper floats up inside the cage (px, unscaled);
+// opts.glow 0..1 → Piper glows with returning magic
+function drawBirdcage(x, y, scale, t, sway, opts = {}) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(sway);
@@ -4587,7 +4746,9 @@ function drawBirdcage(x, y, scale, t, sway) {
   for (let k = -3; k <= 3; k += 2) { ctx.moveTo(k * 11, 50); ctx.lineTo(k * 11, 146); }
   ctx.stroke();
 
-  drawPiper(0, 112, 66, t);
+  const piperY = 112 - (opts.lift || 0);
+  if (opts.glow) drawGlow(0, piperY - 10, 40 + opts.glow * 30, '253,230,138', opts.glow * 0.8);
+  drawPiper(0, piperY, 66, t, opts.mood);
 
   // Dome
   ctx.strokeStyle = gold; ctx.lineWidth = 3;
@@ -4612,9 +4773,11 @@ function drawBirdcage(x, y, scale, t, sway) {
   ctx.fillStyle = gold;
   ctx.beginPath(); ctx.ellipse(0, 147, 44, 6, 0, 0, Math.PI * 2); ctx.fill();
 
-  // Piper's hands wrapped around the front bars
-  ctx.fillStyle = '#fde2e4';
-  for (const hx of [-12.5, 12.5]) { ctx.beginPath(); ctx.arc(hx, 116, 2.8, 0, Math.PI * 2); ctx.fill(); }
+  // Piper's hands wrapped around the front bars (only while she is holding them)
+  if (!opts.lift && opts.mood !== 'glow' && opts.mood !== 'happy') {
+    ctx.fillStyle = '#fde2e4';
+    for (const hx of [-12.5, 12.5]) { ctx.beginPath(); ctx.arc(hx, 116, 2.8, 0, Math.PI * 2); ctx.fill(); }
+  }
 
   drawGlow(0, 90, 70, '253,224,71', 0.12);
   ctx.restore();
@@ -5140,6 +5303,976 @@ const Cutscene = (() => {
 })();
 
 // ═══════════════════════════════════════════════════════════════
+//  BOSS CHAMBER  (state 'bossfight')
+//  Single 900×506 screen, fixed camera at 0,0 so world coords = screen coords.
+//  Shared fight state lives in Boss; BossFight runs the frame.
+// ═══════════════════════════════════════════════════════════════
+const ARENA = {
+  floor: 440,
+  cage: { x: 800, y: 64, scale: 0.78 },        // Piper's cage hook (hangs from a chain)
+};
+let hasPiper = false;                           // set once Piper is rescued (companion later)
+
+const Boss = {
+  malli: null, crow: null,
+  shots: [],        // Mallilycent's fairy magic shots
+  feathers: [],     // black feather particles
+  pops: [],         // text pops ("CAW!", "NO!", "FIGHT!")
+  frame: 0,         // frames since the fight (intro) started
+  piperMood: 'scared', piperMoodTimer: 0,
+};
+
+function bossPop(text, x, y, size, fill, stroke, life = 50) {
+  Boss.pops.push({ text, x, y, size, fill, stroke, age: 0, life });
+}
+function drawBossPops() {
+  for (let i = Boss.pops.length - 1; i >= 0; i--) {
+    const p = Boss.pops[i];
+    p.age++;
+    if (p.age > p.life) { Boss.pops.splice(i, 1); continue; }
+    const k = Math.min(1, p.age / 8);
+    const sc = k < 1 ? 0.4 + 0.9 * k : 1.3 - 0.3 * Math.min(1, (p.age - 8) / 8);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (p.life - p.age) / 10);
+    ctx.translate(p.x, p.y - p.age * 0.3);
+    ctx.scale(sc, sc);
+    ctx.font = `bold ${p.size}px Georgia`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = p.size / 6; ctx.lineJoin = 'round'; ctx.strokeStyle = p.stroke;
+    ctx.strokeText(p.text, 0, 0);
+    ctx.fillStyle = p.fill;
+    ctx.fillText(p.text, 0, 0);
+    ctx.restore();
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+
+function setPiperMood(mood, frames) { Boss.piperMood = mood; Boss.piperMoodTimer = frames; }
+
+function featherBurst(x, y, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 4;
+    Boss.feathers.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1.5,
+      rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3, life: 1, decay: 0.008 + Math.random() * 0.01 });
+  }
+}
+function updateDrawFeathers() {
+  for (let i = Boss.feathers.length - 1; i >= 0; i--) {
+    const f = Boss.feathers[i];
+    f.vx *= 0.97; f.vy = Math.min(f.vy + 0.06, 1.2);
+    f.x += f.vx + Math.sin(f.rot) * 0.6; f.y += f.vy; f.rot += f.vr; f.life -= f.decay;
+    if (f.life <= 0) { Boss.feathers.splice(i, 1); continue; }
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, f.life * 1.5);
+    ctx.translate(f.x, f.y); ctx.rotate(f.rot);
+    ctx.fillStyle = '#16161f';
+    ctx.beginPath(); ctx.ellipse(0, 0, 7, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3f3f55'; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(7, 0); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+const BossArena = (() => {
+  let back = null;
+
+  function buildPlatforms() {
+    return [
+      new Platform(0, ARENA.floor, NATIVE_W, NATIVE_H - ARENA.floor, 'stoneFloor'),
+      new Platform(110, 332, 150, 22, 'stone'),
+      new Platform(380, 250, 140, 22, 'stone'),
+      new Platform(630, 332, 150, 22, 'stone'),
+    ];
+  }
+
+  // Pre-rendered throne-room backdrop (drawn once)
+  function buildBack() {
+    const c = document.createElement('canvas');
+    c.width = NATIVE_W; c.height = NATIVE_H;
+    const g = c.getContext('2d');
+    const bg = g.createLinearGradient(0, 0, 0, NATIVE_H);
+    bg.addColorStop(0, '#1a0f33'); bg.addColorStop(0.6, '#2a1650'); bg.addColorStop(1, '#120a24');
+    g.fillStyle = bg; g.fillRect(0, 0, NATIVE_W, NATIVE_H);
+    g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 1.5;
+    for (let y = 0, row = 0; y < ARENA.floor; y += 30, row++) {
+      g.beginPath(); g.moveTo(0, y); g.lineTo(NATIVE_W, y); g.stroke();
+      for (let x = row % 2 ? 32 : 0; x < NATIVE_W; x += 64) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 30); g.stroke(); }
+    }
+    // Tall stained-glass windows
+    const panes = [['#7c3aed', '#be123c', '#1d4ed8'], ['#be123c', '#1d4ed8', '#047857'], ['#1d4ed8', '#7c3aed', '#be123c']];
+    [[70, 0], [395, 1], [560, 2]].forEach(([wx, pi]) => {
+      const w = 90, top = 40, bot = 300;
+      g.fillStyle = '#0c0a16';
+      g.beginPath(); g.moveTo(wx - 7, bot + 7); g.lineTo(wx - 7, top + w / 2); g.arc(wx + w / 2, top + w / 2, w / 2 + 7, Math.PI, 0); g.lineTo(wx + w + 7, bot + 7); g.closePath(); g.fill();
+      g.save();
+      g.beginPath(); g.moveTo(wx, bot); g.lineTo(wx, top + w / 2); g.arc(wx + w / 2, top + w / 2, w / 2, Math.PI, 0); g.lineTo(wx + w, bot); g.closePath(); g.clip();
+      for (let r = 0; r < 9; r++) for (let col = 0; col < 3; col++) {
+        g.fillStyle = panes[pi][(r + col) % 3];
+        g.fillRect(wx + col * w / 3, top + r * 30, w / 3, 30);
+      }
+      g.fillStyle = 'rgba(253,230,138,0.8)';
+      g.beginPath(); g.arc(wx + w / 2, top + 50, 15, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#0c0a16'; g.lineWidth = 3;
+      for (let col = 1; col < 3; col++) { g.beginPath(); g.moveTo(wx + col * w / 3, top); g.lineTo(wx + col * w / 3, bot); g.stroke(); }
+      for (let r = 1; r < 9; r++) { g.beginPath(); g.moveTo(wx, top + r * 30); g.lineTo(wx + w, top + r * 30); g.stroke(); }
+      g.restore();
+      g.fillStyle = 'rgba(167,139,250,0.07)';
+      g.beginPath(); g.moveTo(wx, bot); g.lineTo(wx + w, bot); g.lineTo(wx + w + 50, ARENA.floor); g.lineTo(wx + 20, ARENA.floor); g.closePath(); g.fill();
+    });
+    // Hanging banners with a crow crest
+    for (const bx of [235, 300, 700]) {
+      g.fillStyle = '#7f1d1d';
+      g.beginPath(); g.moveTo(bx, 30); g.lineTo(bx + 40, 30); g.lineTo(bx + 40, 170); g.lineTo(bx + 20, 150); g.lineTo(bx, 170); g.closePath(); g.fill();
+      g.fillStyle = '#ca8a04'; g.fillRect(bx - 4, 26, 48, 5);
+      g.fillStyle = '#111118';
+      g.beginPath(); g.ellipse(bx + 20, 85, 8, 6, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.moveTo(bx + 12, 84); g.lineTo(bx + 4, 72); g.lineTo(bx + 16, 80); g.fill();
+      g.beginPath(); g.moveTo(bx + 28, 84); g.lineTo(bx + 36, 72); g.lineTo(bx + 24, 80); g.fill();
+    }
+    // Pillars
+    for (const px of [10, 860]) {
+      g.fillStyle = '#231d38'; g.fillRect(px, 0, 30, ARENA.floor);
+      g.fillStyle = '#332b4f'; g.fillRect(px + 4, 0, 7, ARENA.floor);
+    }
+    return c;
+  }
+
+  function drawBack(now) {
+    const t = now / 1000;
+    if (!back) back = buildBack();
+    ctx.drawImage(back, 0, 0);
+    for (const wx of [115, 440, 605]) drawGlow(wx, 170, 70, '167,139,250', 0.1 + 0.04 * Math.sin(t * 2 + wx), 130);
+    drawTorch(360, 210, 1.2, t, 5);
+    drawTorch(690, 210, 1.2, t, 6);
+    drawMist(t, ARENA.floor - 30, 0.12);
+  }
+
+  // Chain and golden cage at the back right. opts are passed to drawBirdcage.
+  function drawCage(now, opts = {}) {
+    const t = now / 1000;
+    const c = ARENA.cage;
+    const sway = Math.sin(t * 1.4) * 0.05;
+    ctx.strokeStyle = '#78716c'; ctx.lineWidth = 2;
+    for (let y = 0; y < c.y; y += 9) {
+      ctx.beginPath(); ctx.ellipse(c.x, y + 4, 2.5, 4.5, (y / 9) % 2 ? 0 : Math.PI / 2, 0, Math.PI * 2); ctx.stroke();
+    }
+    drawBirdcage(c.x, c.y, c.scale, t, sway, opts);
+  }
+
+  // Where Piper's body is on screen (for the stolen-magic thread and the ending)
+  function piperPos() { return { x: ARENA.cage.x, y: ARENA.cage.y + 112 * ARENA.cage.scale }; }
+
+  return { buildPlatforms, drawBack, drawCage, piperPos };
+})();
+
+// ═══════════════════════════════════════════════════════════════
+//  MALLILYCENT  (boss, CFG.MALLI_HP)
+//  Glides along the floor in the right two-thirds, fires Piper's stolen fairy
+//  magic at the player. Immune to freeze and poison effects (still 1 damage).
+// ═══════════════════════════════════════════════════════════════
+class MalliBoss {
+  constructor() {
+    this.size = 76;                       // ~1.4× the 52px hero
+    this.x = 700;                         // centre x
+    this.baseY = ARENA.floor - 6;         // feet float a few px above the floor
+    this.y = -140;                        // feet y (drops in during the intro)
+    this.w = 30; this.h = 70;
+    this.hp = CFG.MALLI_HP; this.displayHp = this.hp;
+    this.flash = 0; this.barFlash = 0; this.recoil = 0;
+    this.fireTimer = 90; this.warn = 0; this.volley = 0;
+    this.targetX = 640; this.pause = 60;
+    this.alive = true; this.landed = false;
+  }
+
+  get enraged() { return this.hp <= CFG.MALLI_HP / 2; }
+  get rect() { return { x: this.x - this.w / 2, y: this.y - this.h, w: this.w, h: this.h }; }
+  staffOrb() { const s = this.size / 100; return { x: this.x + 24 * s, y: this.y - 103 * s }; }
+
+  updateIntro(f) {
+    // Drops from above over frames 0–40, then lands with a burst of embers
+    const k = clamp01(f / 40);
+    this.y = lerp(-140, this.baseY, k * k);
+    if (f >= 40 && !this.landed) {
+      this.landed = true;
+      Particles.spawn(this.x, this.baseY - 10, { count: 26, color: '#f97316', spread: 6, rise: 4, size: 4, decay: 0.025 });
+      Particles.spawn(this.x, this.baseY - 10, { count: 14, color: '#ef4444', star: true, spread: 5, rise: 5, size: 5, decay: 0.03 });
+    }
+  }
+
+  update(player, t) {
+    if (!this.alive) return;
+    this.displayHp += (this.hp - this.displayHp) * 0.12;
+    if (this.flash > 0) this.flash -= 0.08;
+    if (this.barFlash > 0) this.barFlash -= 0.06;
+
+    // Glide between random points, pausing at each
+    if (this.pause > 0) this.pause--;
+    else {
+      const dx = this.targetX - this.x;
+      if (Math.abs(dx) < 2) {
+        this.pause = 30 + Math.floor(Math.random() * 60);
+        this.targetX = 330 + Math.random() * 500;
+      } else this.x += Math.sign(dx) * Math.min(Math.abs(dx), this.enraged ? 1.9 : 1.4);
+    }
+    if (this.recoil) { this.x += this.recoil; this.recoil *= 0.7; if (Math.abs(this.recoil) < 0.1) this.recoil = 0; }
+    this.x = Math.max(320, Math.min(850, this.x));
+    this.y = this.baseY - Math.abs(Math.sin(t * 2.2)) * 4;
+
+    // Fire: 0.3 s staff-orb warning, then a shot aimed at the player
+    const rate = this.enraged ? CFG.MALLI_ENRAGED_FIRE_FRAMES : CFG.MALLI_FIRE_FRAMES;
+    this.fireTimer--;
+    if (this.fireTimer === 18) this.warn = 18;
+    if (this.warn > 0) this.warn--;
+    if (this.fireTimer <= 0) {
+      this.fireTimer = rate;
+      this.volley++;
+      const o = this.staffOrb();
+      const base = Math.atan2(player.y + player.h / 2 - o.y, player.x + player.w / 2 - o.x);
+      const spread = this.enraged && this.volley % 3 === 0 ? [-0.28, 0, 0.28] : [0];
+      for (const da of spread) {
+        Boss.shots.push({ x: o.x, y: o.y, vx: Math.cos(base + da) * CFG.MALLI_SHOT_SPEED, vy: Math.sin(base + da) * CFG.MALLI_SHOT_SPEED, age: 0, trail: [] });
+      }
+      Sound.play('magicShot');
+    }
+  }
+
+  hit(player) {
+    if (!this.alive) return;
+    this.hp = Math.max(0, this.hp - 1);   // freeze/poison effects don't apply to her
+    this.flash = 1; this.barFlash = 1;
+    this.recoil = player.x < this.x ? 4 : -4;
+    Sound.play('malliHurt');
+    setPiperMood('hope', 45);
+    if (this.hp <= 0) { this.alive = false; Victory.start(); }
+  }
+
+  draw(t) {
+    drawVillain(this.x, this.y, this.size, t, {
+      rage: this.enraged ? 1 : 0,
+      flash: Math.max(0, this.flash),
+      orbFlash: this.warn > 0 ? Math.sin((18 - this.warn) / 18 * Math.PI) : 0,
+      smile: 0.8,
+    });
+  }
+}
+
+function updateDrawBossShots(player) {
+  for (let i = Boss.shots.length - 1; i >= 0; i--) {
+    const s = Boss.shots[i];
+    s.trail.push({ x: s.x, y: s.y });
+    if (s.trail.length > 8) s.trail.shift();
+    s.x += s.vx; s.y += s.vy; s.age++;
+    if (s.x < -30 || s.x > NATIVE_W + 30 || s.y < -30 || s.y > NATIVE_H + 30) { Boss.shots.splice(i, 1); continue; }
+    if (player && !_gameOver && s.x > player.x - 6 && s.x < player.x + player.w + 6 && s.y > player.y - 6 && s.y < player.y + player.h + 6) {
+      player.hurt(s.x);
+      Particles.spawn(s.x, s.y, { count: 8, color: '#c084fc', star: true, size: 4, spread: 3, decay: 0.05 });
+      Boss.shots.splice(i, 1);
+      continue;
+    }
+    // Draw: glowing trail, swirling purple/blue orb, sparkles
+    for (let k = 0; k < s.trail.length; k++) {
+      const p = s.trail[k], a = (k + 1) / s.trail.length;
+      drawGlow(p.x, p.y, 4 + a * 7, k % 2 ? '96,165,250' : '192,132,252', a * 0.45);
+    }
+    drawGlow(s.x, s.y, 18, '168,85,247', 0.7);
+    ctx.fillStyle = '#6d28d9';
+    ctx.beginPath(); ctx.arc(s.x, s.y, 7, 0, Math.PI * 2); ctx.fill();
+    for (let k = 0; k < 3; k++) {
+      const a = s.age * 0.3 + k * 2.1;
+      ctx.fillStyle = k === 1 ? '#60a5fa' : '#e879f9';
+      ctx.beginPath(); ctx.arc(s.x + Math.cos(a) * 3.5, s.y + Math.sin(a) * 3.5, 2.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(s.x - 2, s.y - 2, 1.6, 0, Math.PI * 2); ctx.fill();
+    if (s.age % 4 === 0) Particles.spawn(s.x, s.y, { count: 1, color: '#f5d0fe', star: true, size: 3, spread: 1, rise: 0.3, decay: 0.06 });
+  }
+}
+
+// Faint thread of sparkles from Piper's cage to Mallilycent's staff (her stolen magic)
+function drawStolenMagicThread(t) {
+  const m = Boss.malli;
+  if (!m || !m.alive) return;
+  const a = BossArena.piperPos(), b = m.staffOrb();
+  const cx = (a.x + b.x) / 2, cy = Math.min(a.y, b.y) - 50;
+  for (let i = 0; i < 16; i++) {
+    const k = ((i / 16) + t * 0.25) % 1;
+    const u = 1 - k;
+    const x = u * u * a.x + 2 * u * k * cx + k * k * b.x;
+    const y = u * u * a.y + 2 * u * k * cy + k * k * b.y;
+    drawGlow(x, y, 5, i % 2 ? '253,230,138' : '244,171,252', 0.3 + 0.15 * Math.sin(t * 5 + i));
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CROW BOSS  (CFG.CROW_HP)
+//  Circles above, warns with "CAW!", dives at the player, pulls back up,
+//  pauses, repeats. Ice freezes it for 1 s (hovers icy blue).
+//  States: 'intro' | 'circle' | 'warn' | 'dive' | 'pullup' | 'pause' | 'frozen' | 'dying' | 'dead'
+// ═══════════════════════════════════════════════════════════════
+class CrowBoss {
+  constructor() {
+    this.size = 62;                       // ~1.2× the hero
+    this.x = -80; this.y = 60;
+    this.w = 48; this.h = 32;
+    this.hp = CFG.CROW_HP; this.displayHp = this.hp;
+    this.flash = 0; this.barFlash = 0;
+    this.state = 'intro'; this.timer = 0;
+    this.angle = Math.PI; this.vx = 0; this.vy = 0;
+    this.facingRight = true; this.rot = 0; this.alpha = 1;
+    this.frozen = 0;
+  }
+
+  get alive() { return this.hp > 0; }
+  get harmful() { return this.alive && this.state !== 'frozen' && this.state !== 'intro'; }
+  get rect() { return { x: this.x - this.w / 2, y: this.y - this.h / 2, w: this.w, h: this.h }; }
+
+  updateIntro(f) {
+    // Swoops in from the top left during frames 60–120
+    const k = easeInOut(clamp01((f - 60) / 60));
+    this.x = lerp(-80, 260, k);
+    this.y = lerp(40, 110, k) + Math.sin(k * Math.PI) * 60;
+    this.facingRight = true;
+    if (f === 70) Sound.play('caw');
+    if (f >= Boss.introFrames - 1) { this.state = 'circle'; this.timer = 140; this.angle = Math.PI; }
+  }
+
+  update(player, t) {
+    this.displayHp += (this.hp - this.displayHp) * 0.12;
+    if (this.flash > 0) this.flash -= 0.08;
+    if (this.barFlash > 0) this.barFlash -= 0.06;
+    const px = player.x + player.w / 2, py = player.y + player.h / 2;
+    const prevX = this.x;
+
+    switch (this.state) {
+      case 'circle': {
+        this.angle += 0.035;
+        const cx = Math.max(160, Math.min(740, px));
+        let tx = cx + Math.cos(this.angle) * 170, ty = 110 + Math.sin(this.angle) * 45;
+        // Small stagger so it doesn't sit right on top of Mallilycent
+        const m = Boss.malli;
+        if (m && m.alive && Math.abs(tx - m.x) < 50 && ty > m.y - 120) ty -= 40;
+        this.x += (tx - this.x) * 0.06; this.y += (ty - this.y) * 0.06;
+        if (--this.timer <= 0) {
+          this.state = 'warn'; this.timer = 36;
+          bossPop('CAW!', this.x, this.y - 34, 26, '#fde047', '#111118', 40);
+          Sound.play('caw');
+        }
+        break;
+      }
+      case 'warn':                                    // hovers and shakes before the dive
+        this.x += Math.sin(this.timer * 1.8) * 1.2;
+        if (--this.timer <= 0) {
+          const a = Math.atan2(py - this.y, px - this.x);
+          this.vx = Math.cos(a) * CFG.CROW_DIVE_SPEED; this.vy = Math.sin(a) * CFG.CROW_DIVE_SPEED;
+          this.targetY = py;
+          this.state = 'dive';
+          Sound.play('crowDive');
+        }
+        break;
+      case 'dive':
+        this.x += this.vx; this.y += this.vy;
+        if (this.y >= this.targetY || this.y > ARENA.floor - 24 || this.x < 20 || this.x > NATIVE_W - 20) {
+          this.state = 'pullup'; this.vy = -4.5;
+        }
+        break;
+      case 'pullup':
+        this.vx *= 0.96; this.x += this.vx; this.y += this.vy; this.vy *= 0.99;
+        if (this.y < 130) { this.state = 'pause'; this.timer = 40; }
+        break;
+      case 'pause':
+        this.y += Math.sin(t * 6) * 0.6;
+        if (--this.timer <= 0) { this.state = 'circle'; this.timer = 120 + Math.floor(Math.random() * 60); this.angle = Math.atan2(this.y - 110, this.x - px); }
+        break;
+      case 'frozen':
+        this.y += Math.sin(t * 3) * 0.2;
+        if (--this.frozen <= 0) { this.state = 'pause'; this.timer = 20; }
+        break;
+      case 'dying':
+        this.vy += 0.25; this.y += this.vy; this.x += this.vx; this.rot += 0.15; this.alpha -= 0.012;
+        if (this.alpha <= 0) this.state = 'dead';
+        break;
+    }
+    this.x = Math.max(-100, Math.min(NATIVE_W + 100, this.x));
+    if (this.state !== 'dying' && this.state !== 'frozen' && Math.abs(this.x - prevX) > 0.3) this.facingRight = this.x > prevX;
+  }
+
+  hit(type) {
+    if (!this.alive || this.state === 'intro') return;
+    this.hp--;
+    this.flash = 1; this.barFlash = 1;
+    featherBurst(this.x, this.y, 5);
+    setPiperMood('hope', 45);
+    if (this.hp <= 0) { this.explode(); return; }
+    Sound.play('crowHurt');
+    if (type === 'ice' || type === 'shard') { this.state = 'frozen'; this.frozen = 60; }
+  }
+
+  // Burst of black feathers, then it tumbles out of the sky and fades
+  explode() {
+    this.hp = 0;
+    this.state = 'dying'; this.vy = -3; this.vx = this.facingRight ? 1.5 : -1.5;
+    featherBurst(this.x, this.y, 40);
+    Sound.play('crowDeath');
+    const m = Boss.malli;
+    if (m && m.alive) {
+      bossPop('NO!', m.x, m.y - 100, 34, '#fca5a5', '#450a0a', 60);
+      setTimeout(() => Sound.play('malliShout'), 250);
+    }
+  }
+
+  draw(t) {
+    if (this.state === 'dead') return;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, this.alpha);
+    const flying = this.state !== 'frozen';
+    drawCrow(this.x, this.y, this.size, {
+      wing: flying ? Math.sin(t * (this.state === 'dive' ? 8 : 18)) * 0.75 : 0.2,
+      legs: false,
+      facingRight: this.facingRight,
+      eyeGlow: this.state === 'frozen' ? 0 : (this.state === 'warn' ? 1.3 : 0.8),
+      icy: this.state === 'frozen',
+      flash: Math.max(0, this.flash),
+      rot: this.state === 'dying' ? this.rot : (this.state === 'dive' ? 0.5 : 0),
+    });
+    if (this.state === 'frozen') {
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.5;
+      for (const ox of [-16, 16]) {
+        const cx = this.x + ox, cy = this.y - 24;
+        ctx.beginPath(); ctx.moveTo(cx, cy - 5); ctx.lineTo(cx, cy + 5); ctx.moveTo(cx - 4, cy - 2); ctx.lineTo(cx + 4, cy + 2); ctx.moveTo(cx + 4, cy - 2); ctx.lineTo(cx - 4, cy + 2); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  BOSS HUD  — two health bars at the top centre (hearts stay top right)
+// ═══════════════════════════════════════════════════════════════
+function drawBossBars(t) {
+  const bars = [
+    { b: Boss.malli, x: 238, name: VILLAIN_NAME, max: CFG.MALLI_HP, fill: '#be123c', fill2: '#a21caf', ring: '#f0abfc', portrait: 'malli' },
+    { b: Boss.crow,  x: 470, name: 'The Crow',   max: CFG.CROW_HP,  fill: '#facc15', fill2: '#ca8a04', ring: '#9ca3af', portrait: 'crow' },
+  ];
+  for (const bar of bars) {
+    const B = bar.b; if (!B) continue;
+    const x = bar.x, y = 10, W = 212, H = 40;
+    ctx.fillStyle = 'rgba(10,6,24,0.7)';
+    ctx.roundRect(x, y, W, H, 10); ctx.fill();
+    // Portrait in a circle
+    const pcx = x + 21, pcy = y + 20;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(pcx, pcy, 15, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = bar.portrait === 'malli' ? '#2e1065' : '#374151';
+    ctx.fillRect(pcx - 16, pcy - 16, 32, 32);
+    if (bar.portrait === 'malli') drawVillain(pcx, pcy + 66, 84, t, { smile: 0.8 });
+    else drawCrow(pcx - 13, pcy + 9, 40, { eyeGlow: 0.8, legs: false });
+    ctx.restore();
+    ctx.strokeStyle = bar.ring; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(pcx, pcy, 15, 0, Math.PI * 2); ctx.stroke();
+    // Name
+    ctx.fillStyle = '#f5f3ff';
+    ctx.font = 'bold 13px Georgia';
+    ctx.fillText(bar.name, x + 42, y + 15);
+    // Bar
+    const bx = x + 42, by = y + 21, bw = W - 52, bh = 12;
+    ctx.fillStyle = '#1f1b2e';
+    ctx.roundRect(bx, by, bw, bh, 6); ctx.fill();
+    const k = Math.max(0, B.displayHp / bar.max);
+    if (k > 0.002) {
+      ctx.fillStyle = bar.fill;
+      ctx.roundRect(bx, by, bw * k, bh, 6); ctx.fill();
+      ctx.fillStyle = bar.fill2;
+      ctx.fillRect(bx + 3, by + bh - 4, Math.max(0, bw * k - 6), 3);
+    }
+    if (B.barFlash > 0) {
+      ctx.fillStyle = `rgba(255,255,255,${B.barFlash * 0.8})`;
+      ctx.roundRect(bx, by, bw, bh, 6); ctx.fill();
+    }
+    ctx.fillStyle = '#e9d5ff';
+    ctx.font = 'bold 10px Georgia';
+    ctx.textAlign = 'right';
+    ctx.fillText(B.hp > 0 ? `${B.hp}/${bar.max}` : 'Defeated!', x + W - 10, y + 15);
+    ctx.textAlign = 'left';
+  }
+}
+
+// ── BossFight: state machine for the chamber ──
+const BossFight = (() => {
+  let phase = 'fadeOut';      // 'fadeOut' (leaving Level 2) | 'intro' | 'fight'
+  let t0 = 0;                 // ms when the current fade started
+  let fadeInStart = 0;
+
+  // Fresh arena: hearts refilled, both bosses at full health, player at far left
+  function setup() {
+    currentWorld = 3;
+    worldW = NATIVE_W;
+    platforms.length = 0;
+    platforms.push(...BossArena.buildPlatforms());
+    enemies.length = 0; projectiles.length = 0; enemyProjectiles.length = 0;
+    goopPatches.length = 0; poisonDusts.length = 0;
+    Boss.shots.length = 0; Boss.feathers.length = 0; Boss.pops.length = 0;
+    Boss.malli = new MalliBoss();
+    Boss.crow = new CrowBoss();
+    Boss.frame = 0;
+    Boss.introFrames = CFG.BOSS_INTRO_FRAMES;
+    setPiperMood('scared', 0);
+    player = new Player(50, ARENA.floor - 52, activeChar);
+    player.onGround = true;
+    pet = selectedPet ? new Pet(selectedPet, player) : null;
+    _heartAnims.length = 0;
+    _prevHearts = player.hearts;           // 5 hearts
+    _gameOver = false;
+    Camera.x = 0; Camera.y = 0;
+    phase = 'intro';
+    fadeInStart = performance.now();
+    Sound.play('bossWhoosh');
+  }
+
+  // From the Level 2 door: quick fade to black first
+  function start(skipFade = false) {
+    gameState = 'bossfight';
+    if (skipFade) { setup(); return; }
+    phase = 'fadeOut';
+    t0 = performance.now();
+  }
+
+  function restart() { setup(); }
+
+  function drawLevel2Frozen(now) {
+    drawWorld2(now);
+    for (const e of enemies) e.draw();
+    if (pet) pet.draw(now);
+    if (player) player.draw();
+  }
+
+  function frame() {
+    const now = performance.now();
+    const t = now / 1000;
+
+    if (phase === 'fadeOut') {
+      drainInput();
+      drawLevel2Frozen(now);
+      const k = clamp01((now - t0) / 350);
+      ctx.fillStyle = `rgba(0,0,0,${k})`;
+      ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
+      if (k >= 1) setup();
+      return;
+    }
+
+    Camera.x = 0; Camera.y = 0;
+    const m = Boss.malli, c = Boss.crow;
+
+    // ── Update ──
+    if (phase === 'intro') {
+      drainInput();
+      Boss.frame++;
+      m.updateIntro(Boss.frame);
+      c.updateIntro(Boss.frame);
+      if (Boss.frame === 50) Sound.play('laugh');
+      if (Boss.frame === 120) {
+        bossPop('FIGHT!', NATIVE_W / 2, NATIVE_H / 2 - 30, 64, '#fde047', '#7f1d1d', 60);
+        Sound.play('fightHit');
+      }
+      if (Boss.frame >= Boss.introFrames) phase = 'fight';
+      if (pet) pet.update(player);
+      Particles.update();
+    } else if (!_gameOver) {
+      Boss.frame++;
+      player.update(platforms);
+      if (pet) pet.update(player);
+      m.update(player, t);
+      if (gameState !== 'bossfight') return;          // she just died → victory started
+      c.update(player, t);
+
+      // Body contact with either boss costs a heart (knockback + invincibility in hurt())
+      const touch = r => player.x + player.w > r.x + 4 && player.x < r.x + r.w - 4 && player.y + player.h > r.y + 4 && player.y < r.y + r.h - 4;
+      if (m.alive && touch(m.rect)) player.hurt(m.x);
+      if (c.harmful && touch(c.rect)) player.hurt(c.x);
+
+      // Player (and pet) shots vs bosses: shot disappears with a small burst
+      for (const pr of projectiles) {
+        pr.update();
+        if (!pr.active) continue;
+        const hits = r => pr.x < r.x + r.w && pr.x + pr.w > r.x && pr.y < r.y + r.h && pr.y + pr.h > r.y;
+        let target = null;
+        if (c.alive && c.state !== 'intro' && hits(c.rect)) target = c;
+        else if (m.alive && hits(m.rect)) target = m;
+        if (!target) continue;
+        pr.active = false;
+        Particles.spawn(pr.x, pr.y, { count: 7, color: '#fde68a', star: true, size: 4, spread: 3, rise: 1.5, decay: 0.06 });
+        Sound.play('bossHit');
+        if (target === c) c.hit(pr.type); else m.hit(player);
+        if (gameState !== 'bossfight') break;
+      }
+      for (let i = projectiles.length - 1; i >= 0; i--) if (!projectiles[i].active) projectiles.splice(i, 1);
+
+      const before = player.hearts;
+      checkHeartChange(player);
+      if (player.hearts < before) setPiperMood('cringe', 50);
+
+      Particles.update();
+      if (gameState === 'bossfight') {
+        if (TouchControls.consumeShoot() || Input.wasPressed('Space')) shootAction(player);
+        if (TouchControls.consumeSwap()) switchCharacter();
+      }
+    } else {
+      drainInput();
+    }
+    Input.clearFrame();
+    if (Boss.piperMoodTimer > 0 && --Boss.piperMoodTimer === 0) Boss.piperMood = 'scared';
+    if (gameState !== 'bossfight') return;
+
+    // ── Draw ──
+    BossArena.drawBack(now);
+    BossArena.drawCage(now, { mood: Boss.piperMood });
+    drawStolenMagicThread(t);
+    for (const p of platforms) p.draw();
+    if (m.alive) m.draw(t);
+    Particles.draw();
+    updateDrawBossShots(phase === 'fight' ? player : null);
+    c.draw(t);
+    updateDrawFeathers();
+    for (const pr of projectiles) pr.draw();
+    if (pet) pet.draw(now);
+    player.draw();
+    drawBossPops();
+    drawHUD(player);
+    drawBossBars(t);
+    const fk = 1 - clamp01((now - fadeInStart) / 450);
+    if (fk > 0) { ctx.fillStyle = `rgba(0,0,0,${fk})`; ctx.fillRect(0, 0, NATIVE_W, NATIVE_H); }
+    if (_gameOver) drawGameOver('Tap to try again');
+    TouchControls.draw();
+    Sound.drawButton();
+  }
+
+  return { start, restart, setup, frame, get phase() { return phase; } };
+})();
+
+// ═══════════════════════════════════════════════════════════════
+//  VICTORY SEQUENCE  (state 'victory', ~12 s, input locked, no HUD)
+//  Timeline (ms): charge 0–1800 → explosion 1800 → magic streams to Piper
+//  2500–4600 → cage shatters 5200 → Piper flies to the hero, circles, spins,
+//  "Thank you!" 7400–9900 → exit door 9000 → walk out 9800–11600 → fade to white.
+// ═══════════════════════════════════════════════════════════════
+const VICTORY_MS = 12000;
+const Victory = (() => {
+  let t0 = 0;
+  let mx = 650, my = ARENA.floor;     // where Mallilycent was
+  let sparks = [], bars = [], trail = [];
+  let cues = [];
+  let exploded = false, shattered = false;
+  let heroStartX = 150;
+  const DOOR = { x: 790, w: 70, h: 110 };
+
+  function start() {
+    const m = Boss.malli;
+    if (m) { mx = m.x; my = m.y; }
+    if (Boss.crow && Boss.crow.alive) Boss.crow.explode();   // crow goes down with her
+    Boss.shots.length = 0;
+    projectiles.length = 0;
+    gameState = 'victory';
+    t0 = performance.now();
+    sparks = []; bars = []; trail = [];
+    exploded = shattered = false;
+    // Hero lands on the floor and stands still for the sequence
+    if (player) {
+      player.y = ARENA.floor - player.h; player.vx = 0; player.vy = 0;
+      player.x = Math.max(40, Math.min(player.x, 560));
+      player.facingRight = true; player.invincible = 0;
+      heroStartX = player.x;
+    }
+    cues = [
+      [0, 'charge'], [1800, 'bossExplode'], [2500, 'magicStream'], [4000, 'piperGlow'],
+      [5200, 'cageShatter'], [5500, 'fanfare'], [7400, 'giggle'], [9000, 'door'],
+    ];
+  }
+
+  function explode() {
+    const cols = ['#c084fc', '#60a5fa', '#f472b6', '#fde047', '#ffffff', '#a78bfa'];
+    for (let i = 0; i < 260; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 9;
+      sparks.push({ x: mx, y: my - 40, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1,
+        decay: 0.006 + Math.random() * 0.012, col: cols[i % cols.length], size: 2 + Math.random() * 4, star: i % 3 === 0 });
+    }
+  }
+
+  function shatterCage() {
+    const p = BossArena.piperPos();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + Math.random() * 0.3, sp = 3 + Math.random() * 4;
+      bars.push({ x: p.x + Math.cos(a) * 20, y: p.y - 20 + Math.sin(a) * 30, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 2,
+        rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4, len: 18 + Math.random() * 30, life: 1 });
+    }
+    for (let i = 0; i < 70; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 5;
+      sparks.push({ x: p.x, y: p.y - 20, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1,
+        decay: 0.012 + Math.random() * 0.01, col: i % 2 ? '#fde047' : '#fef9c3', size: 2 + Math.random() * 3, star: true });
+    }
+  }
+
+  function updateDrawSparks() {
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i];
+      s.vx *= 0.97; s.vy = s.vy * 0.97 + 0.03;
+      s.x += s.vx; s.y += s.vy; s.life -= s.decay;
+      if (s.life <= 0) { sparks.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.min(1, s.life * 1.4);
+      if (s.star) drawStar(ctx, s.x, s.y, s.size * 1.3, 4, s.col);
+      else { ctx.fillStyle = s.col; ctx.beginPath(); ctx.arc(s.x, s.y, s.size * 0.6, 0, Math.PI * 2); ctx.fill(); }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function updateDrawBars() {
+    ctx.strokeStyle = '#eab308'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let i = bars.length - 1; i >= 0; i--) {
+      const b = bars[i];
+      b.vy += 0.2; b.x += b.vx; b.y += b.vy; b.rot += b.vr; b.life -= 0.01;
+      if (b.life <= 0 || b.y > NATIVE_H + 40) { bars.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.min(1, b.life * 2);
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot);
+      ctx.beginPath(); ctx.moveTo(-b.len / 2, 0); ctx.lineTo(b.len / 2, 0); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Piper's free-flight path after the cage breaks
+  function piperFree(e, t, heroCx, heroCy) {
+    const home = BossArena.piperPos();
+    if (e < 5600) return { x: home.x, y: home.y - 14 + Math.sin(t * 4) * 3, spin: 0 };
+    const near = { x: heroCx + 40, y: heroCy - 40 };
+    if (e < 6400) {
+      const k = easeInOut((e - 5600) / 800);
+      return { x: lerp(home.x, near.x, k), y: lerp(home.y - 14, near.y, k) - Math.sin(k * Math.PI) * 60, spin: 0 };
+    }
+    if (e < 7400) {                        // one loop around the hero
+      const a = ((e - 6400) / 1000) * Math.PI * 2;
+      return { x: heroCx + Math.cos(a) * 46, y: heroCy - 10 + Math.sin(a) * 26, spin: 0, trail: true };
+    }
+    const spin = e < 7900 ? ((e - 7400) / 500) * Math.PI * 2 : 0;
+    return { x: heroCx + 40, y: heroCy - 36 + Math.sin(t * 4) * 4, spin };
+  }
+
+  function frame() {
+    const now = performance.now();
+    const e = now - t0, t = now / 1000;
+    while (cues.length && e >= cues[0][0]) {
+      const [at, name] = cues.shift();
+      if (e - at < 600) Sound.play(name);
+    }
+
+    // Hero walk-out at the end
+    const walkK = clamp01((e - 9800) / 1800);
+    if (player) {
+      player.x = lerp(heroStartX, DOOR.x + DOOR.w / 2 - player.w / 2, walkK);
+      player.facingRight = true;
+      player.y = ARENA.floor - player.h;
+    }
+    const heroCx = player.x + player.w / 2, heroCy = player.y + player.h / 2;
+
+    // ── Draw ──
+    BossArena.drawBack(now);
+
+    // Exit door with golden light (appears at 9000)
+    const dk = clamp01((e - 9000) / 800);
+    if (dk > 0) {
+      const dx = DOOR.x, dy = ARENA.floor - DOOR.h;
+      drawGlow(dx + DOOR.w / 2, dy + DOOR.h / 2, 90 * dk, '253,224,71', 0.6 * dk, 110 * dk);
+      ctx.globalAlpha = dk;
+      ctx.fillStyle = '#44403c';
+      ctx.roundRect(dx - 8, dy - 8, DOOR.w + 16, DOOR.h + 8, [43, 43, 0, 0]); ctx.fill();
+      ctx.fillStyle = '#fef3c7';
+      ctx.roundRect(dx, dy, DOOR.w, DOOR.h, [35, 35, 0, 0]); ctx.fill();
+      ctx.fillStyle = 'rgba(253,224,71,0.7)';
+      ctx.roundRect(dx + 8, dy + 10, DOOR.w - 16, DOOR.h - 10, [27, 27, 0, 0]); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Cage (until it shatters) with Piper glowing and lifting inside
+    const glow = clamp01((e - 3200) / 1800);
+    if (e < 5200) {
+      BossArena.drawCage(now, { mood: glow > 0 ? 'glow' : 'hope', glow, lift: glow * 16 });
+    } else if (!shattered) { shattered = true; shatterCage(); }
+
+    for (const p of platforms) p.draw();
+
+    // a. Charge: she shakes and glows white-gold
+    if (e < 1800) {
+      const k = e / 1800;
+      drawVillain(mx + (Math.random() - 0.5) * 6 * k, my, 76, t, { charge: k, rage: 1, smile: 0.2 });
+    } else if (!exploded) { exploded = true; explode(); }
+
+    // b. Explosion: rays, shockwave, white flash
+    if (e >= 1800 && e < 3300) {
+      const k = (e - 1800) / 1500;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(mx, my - 40);
+      ctx.rotate(t * 0.6);
+      ctx.fillStyle = `rgba(253,230,138,${0.35 * (1 - k)})`;
+      for (let i = 0; i < 14; i++) {
+        ctx.rotate(Math.PI * 2 / 14);
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-14, -700); ctx.lineTo(14, -700); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+      const rk = clamp01((e - 1800) / 700);
+      ctx.strokeStyle = `rgba(233,213,255,${1 - rk})`; ctx.lineWidth = 8 * (1 - rk) + 1;
+      ctx.beginPath(); ctx.arc(mx, my - 40, rk * 520, 0, Math.PI * 2); ctx.stroke();
+      drawGlow(mx, my - 40, 120, '255,255,255', 1 - k);
+    }
+
+    // c. Magic streams flowing back into Piper
+    const pp = BossArena.piperPos();
+    if (e >= 2500 && e < 4800) {
+      for (let i = 0; i < 16; i++) {
+        const st = 2500 + i * 80, k = (e - st) / 1400;
+        if (k < 0 || k > 1) continue;
+        const side = i % 2 ? 1 : -1;
+        const cx = (mx + pp.x) / 2 + side * (60 + (i * 37) % 90), cy = Math.min(my, pp.y) - 120 - (i * 53) % 100;
+        const col = ['192,132,252', '96,165,250', '244,114,182', '253,224,71'][i % 4];
+        for (let j = 0; j < 5; j++) {
+          const kk = clamp01(k - j * 0.035), u = 1 - kk;
+          const x = u * u * mx + 2 * u * kk * cx + kk * kk * pp.x;
+          const y = u * u * (my - 40) + 2 * u * kk * cy + kk * kk * pp.y;
+          drawGlow(x, y, j === 0 ? 12 : 9 - j, col, j === 0 ? 0.95 : 0.5 - j * 0.08);
+        }
+      }
+    }
+
+    updateDrawSparks();
+    updateDrawBars();
+
+    // d/e. Piper free
+    if (e >= 5200) {
+      const p = piperFree(e, t, heroCx, heroCy);
+      if (p.trail || (e > 5600 && e < 7400)) trail.push({ x: p.x, y: p.y, life: 1 });
+      for (let i = trail.length - 1; i >= 0; i--) {
+        const s = trail[i]; s.life -= 0.03;
+        if (s.life <= 0) { trail.splice(i, 1); continue; }
+        drawGlow(s.x, s.y + 6, 7 * s.life, '253,230,138', s.life * 0.7);
+      }
+      drawGlow(p.x, p.y, 34, '253,230,138', 0.55);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(Math.cos(p.spin) || 0.05, 1);
+      drawPiper(0, 0, 46, t, 'happy');
+      ctx.restore();
+      if (e >= 5200 && e < 5500) {
+        ctx.fillStyle = `rgba(254,249,195,${0.8 * (1 - (e - 5200) / 300)})`;
+        ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
+      }
+      // Speech bubble
+      if (e >= 7500 && e < 10000) {
+        const age = e - 7500;
+        const pop = age < 200 ? 0.5 + 0.5 * age / 200 : 1;
+        const bw = 240, bh = 48, bx = Math.min(NATIVE_W - bw - 20, p.x - 40), by = p.y - 110;
+        ctx.save();
+        ctx.globalAlpha = e > 9700 ? (10000 - e) / 300 : 1;
+        ctx.translate(bx + bw / 2, by + bh / 2); ctx.scale(pop, pop); ctx.translate(-(bx + bw / 2), -(by + bh / 2));
+        ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1e1b4b'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(bx + 40, by + bh - 2); ctx.lineTo(p.x, p.y - 30); ctx.lineTo(bx + 70, by + bh - 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.roundRect(bx, by, bw, bh, 20); ctx.fill(); ctx.stroke();
+        ctx.fillRect(bx + 42, by + bh - 6, 26, 6);
+        ctx.fillStyle = '#1e1b4b';
+        ctx.font = 'bold 21px Georgia';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('Thank you! You did it!', bx + bw / 2, by + bh / 2 + 1);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.restore();
+      }
+    }
+
+    // Crow tumbling away (if it was alive when she fell)
+    if (Boss.crow && Boss.crow.state === 'dying') Boss.crow.update(player, t);
+    if (Boss.crow) Boss.crow.draw(t);
+    updateDrawFeathers();
+
+    // Hero and pet
+    const walking = walkK > 0 && walkK < 1;
+    if (e < 11700) {
+      ctx.globalAlpha = walkK > 0.85 ? (1 - walkK) / 0.15 : 1;
+      drawHeroAt(heroCx, heroCy, 1, 0, activeChar, t, walking ? 'run' : 'idle', walking ? Math.floor(t * 8.6) % 6 : 0);
+      ctx.globalAlpha = 1;
+    }
+    if (pet) { pet.update(player); pet.draw(now); }
+    Particles.update(); Particles.draw();
+
+    // White flash at the explosion, fade to white at the end
+    if (e >= 1800 && e < 2150) {
+      ctx.fillStyle = `rgba(255,255,255,${1 - (e - 1800) / 350})`;
+      ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
+    }
+    const wk = clamp01((e - 11200) / 800);
+    if (wk > 0) { ctx.fillStyle = `rgba(255,255,255,${wk})`; ctx.fillRect(0, 0, NATIVE_W, NATIVE_H); }
+
+    if (e >= VICTORY_MS) { hasPiper = true; Level3.start(); }
+  }
+
+  return { start, frame };
+})();
+
+// ── Level 3 placeholder ('level3') ──
+const Level3 = (() => {
+  let t0 = 0, hover = false, bg = null;
+  const BTN = { x: NATIVE_W / 2 - 110, y: 410, w: 220, h: 50 };
+
+  function start() { gameState = 'level3'; t0 = performance.now(); }
+
+  function frame() {
+    const now = performance.now(), t = now / 1000, e = now - t0;
+    if (!bg) {
+      bg = ctx.createLinearGradient(0, 0, 0, NATIVE_H);
+      bg.addColorStop(0, '#0f0c29'); bg.addColorStop(1, '#302b63');
+    }
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
+    for (let i = 0; i < 40; i++) {
+      ctx.globalAlpha = 0.3 + 0.4 * (Math.sin(t * 1.5 + i) + 1) / 2;
+      ctx.fillStyle = i % 4 ? '#c7d2fe' : '#fde68a';
+      ctx.fillRect((i * 211 + 17) % NATIVE_W, (i * 97 + 11) % 260, 2, 2);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#1e1b4b'; ctx.fillRect(0, 370, NATIVE_W, NATIVE_H - 370);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fde68a';
+    ctx.font = 'bold 44px Georgia';
+    ctx.shadowColor = '#a855f7'; ctx.shadowBlur = 18;
+    ctx.fillText('Level 3 - Coming Soon!', NATIVE_W / 2, 90);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#e9d5ff';
+    ctx.font = '20px Georgia';
+    ctx.fillText('Piper is free and the three sisters are together again!', NATIVE_W / 2, 130);
+    drawHeroAt(420, 370 - 26 * 2.2, 2.2, 0, activeChar, t);
+    if (selectedPet) drawPet(selectedPet, 520, 290 + Math.sin(t * 3) * 6, 64, t, false);
+    drawGlow(320, 290, 50, '253,230,138', 0.4);
+    drawPiper(320, 290 + Math.sin(t * 2.5) * 6, 90, t, 'happy');
+    const b = BTN;
+    ctx.fillStyle = hover ? '#c084fc' : '#a855f7';
+    ctx.roundRect(b.x, b.y, b.w, b.h, 25); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 22px Georgia';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Play Again', NATIVE_W / 2, b.y + b.h / 2 + 1);
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+    if (e < 700) { ctx.fillStyle = `rgba(255,255,255,${1 - e / 700})`; ctx.fillRect(0, 0, NATIVE_W, NATIVE_H); }
+  }
+
+  const inBtn = p => p.x >= BTN.x && p.x <= BTN.x + BTN.w && p.y >= BTN.y && p.y <= BTN.y + BTN.h;
+  function onTap(e) {
+    if (gameState !== 'level3' || performance.now() - t0 < 700) return;
+    if (inBtn(eventToCanvas(e))) { e.preventDefault(); Sound.play('select'); Transitions.playAgain(); }
+  }
+  canvas.addEventListener('click', onTap);
+  canvas.addEventListener('touchend', onTap, { passive: false });
+  canvas.addEventListener('mousemove', e => { hover = gameState === 'level3' && inBtn(eventToCanvas(e)); });
+  window.addEventListener('keydown', e => {
+    if (gameState === 'level3' && performance.now() - t0 > 700 && (e.code === 'Enter' || e.code === 'Space')) Transitions.playAgain();
+  });
+
+  return { start, frame };
+})();
+
+// ═══════════════════════════════════════════════════════════════
 //  GAME INIT & LOOP
 // ═══════════════════════════════════════════════════════════════
 const platforms = buildSkyIslandWorld();
@@ -5240,18 +6373,25 @@ function switchCharacter() {
 window.addEventListener('keydown', e => {
   if (e.code === 'Tab') { e.preventDefault(); if (gameState === 'playing') switchCharacter(); }
   if (_gameOver && gameState === 'playing') resetGame();
+  else if (_gameOver && gameState === 'bossfight') BossFight.restart();   // retry only the boss fight
 });
 // Mute button (select screen and gameplay). Capture phase so it wins over other tap handlers.
 function onMuteTap(e) {
-  if ((gameState === 'playing' || gameState === 'select') && Sound.hitButton(eventToCanvas(e))) {
+  if ((gameState === 'playing' || gameState === 'select' || gameState === 'bossfight') && Sound.hitButton(eventToCanvas(e))) {
     e.preventDefault(); e.stopImmediatePropagation();
     if (e.type === 'touchend' || e.type === 'click') Sound.toggleMute();
   }
 }
 canvas.addEventListener('click', onMuteTap, true);
 canvas.addEventListener('touchend', onMuteTap, { capture: true, passive: false });
-canvas.addEventListener('click', e => { if (_gameOver && gameState === 'playing') resetGame(); });
-canvas.addEventListener('touchend', e => { if (_gameOver && gameState === 'playing') { e.preventDefault(); resetGame(); } }, { passive: false });
+canvas.addEventListener('click', e => {
+  if (_gameOver && gameState === 'playing') resetGame();
+  else if (_gameOver && gameState === 'bossfight') BossFight.restart();
+});
+canvas.addEventListener('touchend', e => {
+  if (_gameOver && gameState === 'playing') { e.preventDefault(); resetGame(); }
+  else if (_gameOver && gameState === 'bossfight') { e.preventDefault(); BossFight.restart(); }
+}, { passive: false });
 
 function gameLoop() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -5260,6 +6400,19 @@ function gameLoop() {
     SelectScreen.draw();
     Sound.drawButton();
     drainInput();
+    requestAnimationFrame(gameLoop);
+    return;
+  }
+
+  // Boss fight runs its own update/draw (fixed camera, own HUD)
+  if (gameState === 'bossfight') {
+    BossFight.frame();
+    requestAnimationFrame(gameLoop);
+    return;
+  }
+  if (gameState === 'victory' || gameState === 'level3') {
+    drainInput();
+    if (gameState === 'victory') Victory.frame(); else Level3.frame();
     requestAnimationFrame(gameLoop);
     return;
   }
@@ -5281,8 +6434,8 @@ function gameLoop() {
     if (!inCastle && Portal.touches(player)) {
       Transitions.startPortal();
     } else if (inCastle && CastleExit.touches(player)) {
-      Sound.play('door');
-      Transitions.playAgain();
+      Sound.play('creak');
+      BossFight.start();
     } else {
       if (pet) pet.update(player);
       for (const f of flowers) f.update(player);
@@ -5338,10 +6491,20 @@ function gameLoop() {
 
 // Testing shortcuts: ?portal=1 starts next to the portal, ?pet=1 opens pet select,
 // ?cutscene=1 plays the World 2 story cutscene as Penelope with the Fire Fox,
-// ?testbat=1 starts World 1 with two test bats under the first two islands
+// ?testbat=1 starts World 1 with two test bats under the first two islands,
+// ?boss=1 starts the boss fight, ?ending=1 plays the victory sequence (both Penelope + Fire Fox)
 (function applyTestParams() {
   const q = new URLSearchParams(location.search);
-  if (q.get('testbat') === '1') {
+  if (q.get('boss') === '1' || q.get('ending') === '1') {
+    activeChar = 'penelope';
+    selectedPet = 'fox';
+    BossFight.start(true);
+    if (q.get('ending') === '1') {
+      Boss.malli.x = 650; Boss.malli.y = Boss.malli.baseY;
+      player.x = 150;
+      Victory.start();
+    }
+  } else if (q.get('testbat') === '1') {
     testBats = true;
     selectCharacter('penelope');
   } else if (q.get('cutscene') === '1') {
