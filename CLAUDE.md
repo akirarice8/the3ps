@@ -1,4 +1,6 @@
-# The 3 P's Heroic Adventure
+# The 3P's Magical Adventure
+
+The game's name lives in the constant `GAME_TITLE` near the top of `index.html`. It is used for the title screen and the page `<title>`.
 
 ## Concept
 A Mario-style 2D side-scrolling platformer built in HTML5 Canvas and JavaScript. Penelope the Magic Elf and Parker the Magical Fairy set out to rescue their sister Piper the Pixie Fairy, who has been captured and imprisoned by Mallilycent the Evil Witch.
@@ -50,11 +52,20 @@ The three sisters, Penelope, Parker and Piper, are having a picnic on a sunny hi
 > - from the King
 
 ## Game Flow
-1. **Character select** (`'select'`): choose Penelope or Parker. Picking a character starts the intro.
-1b. **Intro cutscene** (`'intro'`). The code is in the INTRO CUTSCENE, PICNIC SCENE and LETTER SCENE sections, with a data-driven `INTRO_TIMELINE` and sound cues in `INTRO_SOUNDS`.
-   - **When it plays:** after every character pick, including after "Play Again". It does not play on a game-over restart.
+Title → intro → character select → Level 1 → portal → pet select → Level 2 (cutscene, castle, boss fight, ending) → Level 3 placeholder → back to the title.
+
+1. **Title screen** (`'title'`, the default state; TITLE SCREEN section).
+   - The `GAME_TITLE` text has a golden gradient, a dark outline, a glow and twinkling sparkles.
+   - The background is a sky-to-pink scene with a rainbow, drifting clouds and floating islands.
+   - The three sisters stand on a grassy floating island and idle with breathing and hops: Penelope on the left, Piper floating and bobbing in the middle, Parker on the right.
+   - **Start Game** (tap, click, Enter or Space) plays a chime and starts the intro. The button has a gradient, a gold border, a pulsing glow and a press-down effect.
+   - The tagline reads "A game by Penelope and Parker", and the mute button sits in the top-left corner.
+   - A soft music-box melody loops once audio is unlocked by the first tap or key press, and fades out when Start is pressed.
+   - `TitleScreen.start()` clears leftover state: the player, pet, projectiles, pop-ups and music.
+2. **Intro cutscene** (`'intro'`). The code is in the INTRO CUTSCENE, PICNIC SCENE and LETTER SCENE sections, with a data-driven `INTRO_TIMELINE` and sound cues in `INTRO_SOUNDS`.
+   - It always shows Penelope, Parker and Piper, and it does not depend on a chosen hero. No Player exists yet.
    - **During it:** black letterbox bars are shown, the hearts and touch buttons are hidden, and other input is ignored.
-   - **Skip:** the "Skip ▶" button (top right) or Escape jumps straight to Level 1 at any time.
+   - **Ending:** when it ends (letter tapped, timed out, or skipped with "Skip ▶" or Escape at any time), the game goes to character select.
    - **Scenes:**
      - **picnic** (10 s): the three sisters eat and giggle on a checkered blanket. Both Penelope and Parker always appear, sitting (drawn clipped at the blanket line). Hearts, notes and "ha ha!" pop-ups float up while a music box plays, and the camera slowly pushes in.
      - **swoop** (10.5 s): the storm rolls in and the rainbow fades. Mallilycent and the crow swoop down, the heroes jump up with "!", the golden rod turns into the cage, and she gloats while a sparkle thread drains Piper's magic. Then she flies off toward the castle with Piper waving through the bars.
@@ -62,15 +73,16 @@ The three sisters, Penelope, Parker and Piper, are having a picnic on a sunny hi
      - **letter:** the envelope's wax seal cracks, the letter unfolds and its text appears word by word (`VILLAIN_NAME` is used in it).
        - "Tap to begin ▶" pulses at the bottom of the letter.
        - A tap or key press ends the scene (a tap during the reveal shows all the text at once). Otherwise it ends by itself 10 s after the text is fully shown.
-       - The letter then dissolves into golden sparkles over Level 1, and the hearts and touch buttons fade in.
-2. **World 1: Sky Islands** (`'playing'`, `currentWorld = 1`): reach the glowing portal standing on the ground floor at the end of the level (x ≈ 4450). There are no enemies within 300px of it.
-3. **Portal transition** (`'portal'`, ~3 s):
+       - The letter then dissolves into golden sparkles over the character select screen.
+3. **Character select** (`'select'`): choosing Penelope or Parker creates the player and starts Level 1. A game over inside a level restarts only that level.
+4. **World 1: Sky Islands** (`'playing'`, `currentWorld = 1`): reach the glowing portal standing on the ground floor at the end of the level (x ≈ 4450). There are no enemies within 300px of it.
+5. **Portal transition** (`'portal'`, ~3 s):
    - Input, enemies and damage stop, and the HUD and touch buttons hide.
    - A purple and blue whirl grows from the portal, the hero spirals in and shrinks away, then the screen fades to black.
-4. **Blackout** (`'blackout'`): 2 seconds of black.
-5. **Pet select** (`'petSelect'`): "Choose Your Companion" with three themed panels (tap or click; keys 1–3 also work). Sets `selectedPet`.
-6. **Beam** (`'beam'`, 1.5 s): hero and pet stand in a white-gold light column, flash, rise away as sparkles, then the screen fades to white.
-7. **World 2 story cutscene** (`'cutscene2'`, 30 s):
+6. **Blackout** (`'blackout'`): 2 seconds of black.
+7. **Pet select** (`'petSelect'`): "Choose Your Companion" with three themed panels (tap or click; keys 1–3 also work). Sets `selectedPet`.
+8. **Beam** (`'beam'`, 1.5 s): hero and pet stand in a white-gold light column, flash, rise away as sparkles, then the screen fades to white.
+9. **World 2 story cutscene** (`'cutscene2'`, 30 s):
    - Black letterbox bars are shown; the hearts and touch buttons are hidden.
    - The only input is Skip: the "Skip ▶" button (top right, click or tap) or the Escape key.
    - The scenes are listed in the data-driven `CUTSCENE_TIMELINE` (CUTSCENE section):
@@ -82,18 +94,20 @@ The three sisters, Penelope, Parker and Piper, are having a picnic on a sunny hi
        - Her name appears as a caption.
        - Piper says "Please help save me!"
      - **back** (4.5 s): the camera pans back to the hero and pet at the start of Level 2. The letterbox slides away.
-8. **World 2: Dark Castle** (`'playing'`, `currentWorld = 2`):
+10. **World 2: Dark Castle** (`'playing'`, `currentWorld = 2`):
    - The hearts and touch buttons fade in over 0.6 s.
    - Game over restarts at the start of World 2.
    - The throne-room door at the end starts the boss fight.
-9. **Boss fight** (`'bossfight'`): see Boss Fight below.
-10. **Victory** (`'victory'`, 12 s): see Ending below.
-11. **Level 3 placeholder** (`'level3'`): "Level 3 - Coming Soon!" with the hero, pet and Piper. "Play Again" (tap, click, Enter or Space) returns to character select.
+11. **Boss fight** (`'bossfight'`): see Boss Fight below.
+12. **Victory** (`'victory'`, 12 s): see Ending below.
+13. **Level 3 placeholder** (`'level3'`): "Level 3 - Coming Soon!" with the hero, pet and Piper. "Play Again" (tap, click, Enter or Space) returns to the title screen.
 
 `loadWorld(n)` swaps the platforms, sets `worldW`, and resets enemies and projectiles for a world.
 
 ### Testing shortcuts
-- `?intro=1`: play the story intro as Penelope. Sound starts after the first tap or key press.
+- `?title=1`: start at the title screen (the default anyway).
+- `?intro=1`: play the intro directly, skipping the title. It ends at character select as normal. Sound starts after the first tap or key press.
+- All the other shortcuts below skip the title, intro and character select.
 - `?portal=1`: start as Penelope on the ground next to the portal.
 - `?pet=1`: jump straight to pet select as Penelope.
 - `?cutscene=1`: start directly at the World 2 cutscene as Penelope with the Fire Fox.

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>The 3 P's Heroic Adventure</title>
+  <title>The 3P's Magical Adventure</title>
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
@@ -63,6 +63,9 @@ resizeCanvas();
 
 // Touch detection (hide keyboard hints when touch device)
 const IS_TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+
+const GAME_TITLE = "The 3P's Magical Adventure";
+document.title = GAME_TITLE;
 
 // ── Tunable constants ─────────────────────────────────────────
 const CFG = {
@@ -282,6 +285,15 @@ const Sound = (() => {
     petFire:    () => { noise(0.22, 0.14, 'bandpass', 600, 1800, 0, 2); tone('sawtooth', 180, 90, 0.2, 0.06); },
     petShard:   () => notes([[2093, 0.08, 0], [2637, 0.12, 0.04]], 'sine', 0.1),
     petBolt:    () => { noise(0.15, 0.16, 'highpass', 3000); tone('square', 1800, 200, 0.12, 0.07); },
+    // ── Title screen ──
+    titleMusic: () => onBus(() => {
+      // Soft, dreamy music-box waltz (~11.5 s); the title screen re-plays it in a loop
+      const mel = [659, 784, 988, 880, 784, 659,  587, 659, 784, 740, 659, 587,
+                   523, 659, 784, 1047, 988, 880,  784, 880, 740, 784, 659, 0];
+      mel.forEach((f, i) => { if (f) { tone('sine', f * 2, f * 2, 0.7, 0.05, i * 0.48); tone('triangle', f, f, 0.4, 0.035, i * 0.48); } });
+      [131, 98, 110, 123, 131, 98, 87, 98].forEach((f, i) => tone('sine', f * 2, f * 2, 1.4, 0.05, i * 1.44));
+    }),
+    startChime: () => { notes([[1047, 0.25, 0], [1319, 0.25, 0.07], [1568, 0.3, 0.14], [2093, 0.6, 0.21]], 'sine', 0.12); noise(0.4, 0.04, 'highpass', 6000); },
     // ── Intro cutscene ──
     musicBox:   () => onBus(() => {
       // Cheerful music-box tune (two phrases, played twice) over a soft bass
@@ -336,7 +348,7 @@ const Sound = (() => {
   };
 
   function play(name) {
-    if (!ac || muted || ac.state !== 'running' || !SFX[name]) return;
+    if (!ac || muted || ac.state === 'closed' || !SFX[name]) return;
     const now = performance.now();
     if (now - (lastPlayed[name] || 0) < 45) return;   // avoid stacking the same sound in one frame
     lastPlayed[name] = now;
@@ -378,7 +390,8 @@ const Sound = (() => {
   }
   window.addEventListener('keydown', e => { if (e.code === 'KeyM') toggleMute(); });
 
-  return { play, stopMusic, toggleMute, drawButton, hitButton, unlock, get muted() { return muted; } };
+  return { play, stopMusic, toggleMute, drawButton, hitButton, unlock,
+           get muted() { return muted; }, get ready() { return !!ac && ac.state === 'running'; } };
 })();
 
 // ═══════════════════════════════════════════════════════════════
@@ -3249,7 +3262,7 @@ const SelectScreen = (() => {
     const px = rawX / _cssScale, py = rawY / _cssScale;
     const ch = hitTest(px, py);
     if (e.type === 'mousemove' || e.type === 'touchmove') { hovered = ch; return; }
-    if (ch) { Sound.unlock(); Sound.play('select'); IntroCutscene.start(ch); }   // intro, then Level 1
+    if (ch) { Sound.unlock(); Sound.play('select'); selectCharacter(ch); }   // creates the player, starts Level 1
   }
 
   canvas.addEventListener('click',     onPointer);
@@ -3928,10 +3941,9 @@ const Transitions = (() => {
     setState('beam');
   }
 
+  // After a win / "Play Again": back to the title screen (fresh start)
   function playAgain() {
-    player = null;
-    pet = null;
-    setState('select');
+    TitleScreen.start();
   }
 
   // ── Portal whirl ────────────────────────────────────────────
@@ -6727,9 +6739,9 @@ const IntroCutscene = (() => {
   const leaves = [];                                // leaves blowing in the wind
   let popTimes = new Set();
 
-  function start(ch) {
-    activeChar = ch;
-    player = null;
+  // The intro always shows Penelope, Parker and Piper; no hero is chosen yet
+  function start() {
+    player = null; pet = null;
     t0 = performance.now(); nextCue = 0; dissolveAt = null; lastTap = t0;
     hearts.length = 0; leaves.length = 0; popTimes = new Set();
     Boss.pops.length = 0;
@@ -6738,14 +6750,13 @@ const IntroCutscene = (() => {
     gameState = 'intro';
   }
 
-  // Ends the intro and hands control to Level 1 (HUD fades in)
+  // Ends the intro (finished, timed out or skipped) → character select
   function finish() {
     if (gameState !== 'intro') return;
     Sound.stopMusic();
     Boss.pops.length = 0;
-    if (!player) selectCharacter(activeChar);
-    gameState = 'playing';
-    hudFadeStart = performance.now();
+    hearts.length = 0; leaves.length = 0;
+    gameState = 'select';
   }
 
   function beginDissolve(now) {
@@ -6753,8 +6764,6 @@ const IntroCutscene = (() => {
     dissolveAt = now;
     Sound.stopMusic();
     Sound.play('dissolve');
-    selectCharacter(activeChar);           // builds Level 1 behind the letter
-    gameState = 'intro';
   }
 
   // ── Scene helpers ──
@@ -7012,9 +7021,7 @@ const IntroCutscene = (() => {
       if (dissolveAt === null && le >= LetterScene.autoEndAt()) beginDissolve(now);
       if (dissolveAt !== null) {
         const dk = clamp01((now - dissolveAt) / INTRO_DISSOLVE_MS);
-        drawWorldFrozen(now);                         // Level 1 appears behind the letter
-        if (pet) pet.draw(now);
-        player.draw();
+        SelectScreen.draw();                          // character select appears behind the letter
         ctx.fillStyle = `rgba(5,3,10,${1 - dk})`; ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
         LetterScene.draw(le, t, dk);
         // Letter dissolving into golden sparkles
@@ -7023,6 +7030,7 @@ const IntroCutscene = (() => {
           Particles.spawn(Camera.x + R.x + Math.random() * R.w, Camera.y + R.y + Math.random() * R.h,
             { count: 1, color: Math.random() < 0.5 ? '#fde047' : '#fef3c7', star: true, size: 4, spread: 1.5, rise: 1.2, decay: 0.03 });
         }
+        Particles.update(); Particles.draw();
         if (dk >= 1) { finish(); return; }
       } else {
         LetterScene.draw(le, t);
@@ -7061,13 +7069,222 @@ const IntroCutscene = (() => {
 })();
 
 // ═══════════════════════════════════════════════════════════════
+//  TITLE SCREEN  ('title', the default state)
+//  Title → intro → character select → Level 1. "Play Again" returns here.
+//  Gradients and the main island are built once and cached.
+// ═══════════════════════════════════════════════════════════════
+const TitleScreen = (() => {
+  let bg = null, island = null, titleGrad = null, btnGrad = null, titleSize = 0, titleW = 0;
+  let pressedAt = null, hover = false, musicNext = 0;
+  const BTN = { x: NATIVE_W / 2 - 150, y: 370, w: 300, h: 62 };
+  const TITLE_Y = 84;
+  const FEET_Y = 318;                      // top of the main island = the sisters' feet
+  const HERO_SCALE = 2.4;
+  const POS = { penelope: 335, piper: 450, parker: 565 };
+
+  function start() {
+    gameState = 'title';
+    player = null; pet = null;
+    _gameOver = false;
+    projectiles.length = 0; Boss.pops.length = 0;
+    Sound.stopMusic();
+    Camera.x = 0; Camera.y = 0;
+    hudFadeStart = -Infinity;
+    pressedAt = null; musicNext = 0;
+  }
+
+  function build() {
+    bg = document.createElement('canvas');
+    bg.width = NATIVE_W; bg.height = NATIVE_H;
+    const g = bg.getContext('2d');
+    const sky = g.createLinearGradient(0, 0, 0, NATIVE_H);
+    sky.addColorStop(0, '#7dd3fc'); sky.addColorStop(0.5, '#c4b5fd'); sky.addColorStop(1, '#fbcfe8');
+    g.fillStyle = sky; g.fillRect(0, 0, NATIVE_W, NATIVE_H);
+    g.globalAlpha = 0.45; g.lineWidth = 14;
+    ['#f87171', '#fb923c', '#facc15', '#4ade80', '#60a5fa', '#a78bfa'].forEach((c, i) => {
+      g.strokeStyle = c; g.beginPath(); g.arc(450, 520, 420 - i * 14, Math.PI, 0); g.stroke();
+    });
+
+    // Main grassy floating island (420×110), drawn once
+    island = document.createElement('canvas');
+    island.width = 420; island.height = 110;
+    const s = island.getContext('2d');
+    s.fillStyle = '#a16207';
+    s.beginPath(); s.moveTo(20, 22); s.lineTo(400, 22); s.lineTo(330, 70); s.lineTo(250, 104); s.lineTo(170, 96); s.lineTo(90, 66); s.closePath(); s.fill();
+    s.fillStyle = '#854d0e';
+    s.beginPath(); s.moveTo(140, 50); s.lineTo(250, 104); s.lineTo(300, 60); s.closePath(); s.fill();
+    s.strokeStyle = '#78350f'; s.lineWidth = 2;
+    for (const [x, len] of [[120, 22], [200, 34], [290, 26], [350, 14]]) { s.beginPath(); s.moveTo(x, 40); s.quadraticCurveTo(x + 6, 40 + len / 2, x - 2, 40 + len); s.stroke(); }
+    s.fillStyle = '#4ade80'; s.beginPath(); s.ellipse(210, 22, 200, 20, 0, 0, Math.PI * 2); s.fill();
+    s.fillStyle = '#22c55e'; s.beginPath(); s.ellipse(210, 28, 196, 12, 0, 0, Math.PI); s.fill();
+    const fc = ['#f472b6', '#facc15', '#fff', '#c084fc'];
+    for (let i = 0; i < 22; i++) {
+      const fx = 30 + (i * 67) % 360, fy = 14 + (i * 29) % 14;
+      s.fillStyle = fc[i % 4];
+      for (let p = 0; p < 4; p++) { s.beginPath(); s.arc(fx + Math.cos(p * 1.57) * 2.5, fy + Math.sin(p * 1.57) * 2.5, 2, 0, Math.PI * 2); s.fill(); }
+      s.fillStyle = '#fde047'; s.beginPath(); s.arc(fx, fy, 1.4, 0, Math.PI * 2); s.fill();
+    }
+
+    // Title font size: as large as fits in 720px (keeps clear of the mute button in the corner)
+    for (titleSize = 66; titleSize > 28; titleSize -= 2) {
+      ctx.font = `bold ${titleSize}px Georgia`;
+      if (ctx.measureText(GAME_TITLE).width <= 720) break;
+    }
+    ctx.font = `bold ${titleSize}px Georgia`;
+    titleW = ctx.measureText(GAME_TITLE).width;
+    titleGrad = ctx.createLinearGradient(0, TITLE_Y - titleSize / 2, 0, TITLE_Y + titleSize / 2);
+    titleGrad.addColorStop(0, '#fffbeb'); titleGrad.addColorStop(0.45, '#fcd34d'); titleGrad.addColorStop(1, '#d97706');
+    btnGrad = ctx.createLinearGradient(BTN.x, 0, BTN.x + BTN.w, 0);
+    btnGrad.addColorStop(0, '#9333ea'); btnGrad.addColorStop(1, '#ec4899');
+  }
+
+  function drawSmallIsland(x, y, s) {
+    ctx.fillStyle = '#a16207';
+    ctx.beginPath(); ctx.moveTo(x - 40 * s, y); ctx.lineTo(x + 40 * s, y); ctx.lineTo(x, y + 34 * s); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath(); ctx.ellipse(x, y, 42 * s, 9 * s, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f472b6'; ctx.beginPath(); ctx.arc(x - 14 * s, y - 3 * s, 2.5 * s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(x + 10 * s, y - 4 * s, 2.5 * s, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawCloud(x, y, s) {
+    for (const [dx, dy, r] of [[0, 0, 24], [24, -10, 28], [50, 0, 22], [24, 8, 22]]) {
+      ctx.beginPath(); ctx.arc(x + dx * s, y + dy * s, r * s, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // Hero with breathing (vertical squash) and an occasional happy hop
+  function drawSister(ch, x, t, phase) {
+    const hopT = (t + phase) % 6;
+    const hop = hopT < 0.45 ? Math.sin(hopT / 0.45 * Math.PI) * 18 : 0;
+    const breathe = 1 + Math.sin(t * 2.2 + phase) * 0.018;
+    ctx.save();
+    ctx.translate(x, FEET_Y); ctx.scale(1, breathe); ctx.translate(-x, -FEET_Y);
+    drawHeroAt(x, FEET_Y - 26 * HERO_SCALE - hop, HERO_SCALE, 0, ch, t);
+    ctx.restore();
+  }
+
+  function frame() {
+    const now = performance.now(), t = now / 1000;
+    if (!bg) build();
+
+    // Title music: loops while on this screen once audio is unlocked
+    if (Sound.ready && !Sound.muted && pressedAt === null && now >= musicNext) {
+      Sound.play('titleMusic');
+      musicNext = now + 11800;
+    }
+
+    ctx.drawImage(bg, 0, 0);
+    // Far clouds, distant islands, near clouds (parallax drift)
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    for (let i = 0; i < 4; i++) drawCloud(((i * 260 + t * 6) % (NATIVE_W + 200)) - 120, 150 + (i % 2) * 40, 0.7);
+    for (const [x0, y0, s, sp] of [[90, 210, 0.9, 4], [800, 190, 1.1, 3], [690, 270, 0.6, 5], [190, 290, 0.55, 6]]) {
+      drawSmallIsland(((x0 + t * sp) % (NATIVE_W + 120)) - 60, y0 + Math.sin(t * 0.8 + x0) * 6, s);
+    }
+    ctx.fillStyle = '#fff';
+    for (let i = 0; i < 3; i++) drawCloud(((i * 340 + 80 + t * 14) % (NATIVE_W + 240)) - 140, 250 + i * 30, 1);
+    // Twinkling sparkles
+    for (let i = 0; i < 18; i++) {
+      ctx.globalAlpha = 0.25 + 0.6 * Math.abs(Math.sin(t * 1.8 + i * 1.7));
+      drawStar(ctx, (i * 211 + 37) % NATIVE_W, (i * 97 + 23) % 340, 3 + (i % 3), 4, i % 2 ? '#fff' : '#fde68a');
+    }
+    ctx.globalAlpha = 1;
+
+    // Main island with the three sisters (bobs gently)
+    const bob = Math.sin(t * 1.1) * 4;
+    ctx.save();
+    ctx.translate(0, bob);
+    drawGlow(450, FEET_Y + 20, 260, '255,255,255', 0.25, 60);
+    ctx.drawImage(island, 450 - 210, FEET_Y - 22);
+    drawSister('penelope', POS.penelope, t, 0);
+    drawSister('parker', POS.parker, t, 2.7);
+    const pBob = Math.sin(t * 2.4) * 7;
+    drawGlow(POS.piper, FEET_Y - 70 + pBob, 50, '253,230,138', 0.45);
+    drawPiper(POS.piper, FEET_Y - 66 + pBob, 84, t * 1.4, 'happy');
+    ctx.restore();
+
+    // Title: glow, dark outline, golden gradient, sparkles around it
+    const pulse = 1 + Math.sin(t * 1.6) * 0.012;
+    ctx.save();
+    ctx.translate(NATIVE_W / 2, TITLE_Y); ctx.scale(pulse, pulse); ctx.translate(-NATIVE_W / 2, -TITLE_Y);
+    drawGlow(NATIVE_W / 2, TITLE_Y, titleW / 2 + 40, '253,224,71', 0.35, 70);
+    ctx.font = `bold ${titleSize}px Georgia`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#3b0764'; ctx.lineWidth = Math.max(6, titleSize * 0.15);
+    ctx.strokeText(GAME_TITLE, NATIVE_W / 2, TITLE_Y);
+    ctx.fillStyle = titleGrad;
+    ctx.fillText(GAME_TITLE, NATIVE_W / 2, TITLE_Y);
+    ctx.restore();
+    const tw = titleW;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + t * 0.4;
+      const sx = NATIVE_W / 2 + Math.cos(a) * (tw / 2 + 10), sy = TITLE_Y + Math.sin(a) * (titleSize * 0.85);
+      ctx.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(t * 3 + i));
+      drawStar(ctx, sx, sy, 5 + (i % 3) * 2, 4, i % 2 ? '#fef08a' : '#fff');
+    }
+    ctx.globalAlpha = 1;
+
+    // Start Game button: pulsing glow, gradient, golden border, press-down
+    const pressed = pressedAt !== null;
+    const dy = pressed ? 4 : 0;
+    const b = BTN;
+    drawGlow(b.x + b.w / 2, b.y + b.h / 2, b.w * 0.7 + Math.sin(t * 3) * 14, '236,72,153', hover ? 0.6 : 0.4, b.h * 1.2);
+    if (!pressed) { ctx.fillStyle = 'rgba(88,28,135,0.55)'; ctx.roundRect(b.x, b.y + 5, b.w, b.h, 31); ctx.fill(); }
+    ctx.fillStyle = btnGrad;
+    ctx.roundRect(b.x, b.y + dy, b.w, b.h, 31); ctx.fill();
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3.5;
+    ctx.roundRect(b.x, b.y + dy, b.w, b.h, 31); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.roundRect(b.x + 10, b.y + dy + 6, b.w - 20, b.h / 2 - 6, 20); ctx.fill();
+    ctx.font = 'bold 30px Georgia';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 5; ctx.strokeStyle = '#581c87';
+    ctx.strokeText('Start Game', b.x + b.w / 2, b.y + b.h / 2 + dy + 1);
+    ctx.fillStyle = '#fff';
+    ctx.fillText('Start Game', b.x + b.w / 2, b.y + b.h / 2 + dy + 1);
+    // Tagline
+    ctx.font = 'italic 16px Georgia';
+    ctx.fillStyle = '#6b21a8';
+    ctx.fillText('A game by Penelope and Parker', NATIVE_W / 2, 462);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+
+    Sound.drawButton();
+
+    if (pressed && now - pressedAt > 220) IntroCutscene.start();
+  }
+
+  function press() {
+    if (gameState !== 'title' || pressedAt !== null) return;
+    Sound.unlock();
+    Sound.stopMusic();                       // title music fades out as the game starts
+    Sound.play('startChime');
+    pressedAt = performance.now();
+  }
+
+  const inBtn = p => p.x >= BTN.x - 6 && p.x <= BTN.x + BTN.w + 6 && p.y >= BTN.y - 6 && p.y <= BTN.y + BTN.h + 10;
+  function onTap(e) {
+    if (gameState !== 'title') return;
+    if (inBtn(eventToCanvas(e))) { e.preventDefault(); press(); }   // eventToCanvas uses changedTouches
+  }
+  canvas.addEventListener('click', onTap);
+  canvas.addEventListener('touchend', onTap, { passive: false });
+  canvas.addEventListener('mousemove', e => { hover = gameState === 'title' && inBtn(eventToCanvas(e)); });
+  window.addEventListener('keydown', e => {
+    if (gameState === 'title' && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); press(); }
+  });
+
+  return { start, frame };
+})();
+
+// ═══════════════════════════════════════════════════════════════
 //  GAME INIT & LOOP
 // ═══════════════════════════════════════════════════════════════
 const platforms = buildSkyIslandWorld();
 const flowers   = buildGroundFlowers();
 const enemies   = buildEnemies();
 // 'select' | 'playing' | 'portal' | 'blackout' | 'petSelect' | 'beam' | 'cutscene2'
-let gameState = 'select';
+let gameState = 'title';
 let activeChar = 'penelope';
 let player = null;
 let selectedPet = null;   // 'fox' | 'dog' | 'cat' once chosen
@@ -7165,7 +7382,7 @@ window.addEventListener('keydown', e => {
 });
 // Mute button (select screen and gameplay). Capture phase so it wins over other tap handlers.
 function onMuteTap(e) {
-  if ((gameState === 'playing' || gameState === 'select' || gameState === 'bossfight') && Sound.hitButton(eventToCanvas(e))) {
+  if ((gameState === 'playing' || gameState === 'select' || gameState === 'bossfight' || gameState === 'title') && Sound.hitButton(eventToCanvas(e))) {
     e.preventDefault(); e.stopImmediatePropagation();
     if (e.type === 'touchend' || e.type === 'click') Sound.toggleMute();
   }
@@ -7195,6 +7412,12 @@ function gameLoop() {
   // Boss fight runs its own update/draw (fixed camera, own HUD)
   if (gameState === 'bossfight') {
     BossFight.frame();
+    requestAnimationFrame(gameLoop);
+    return;
+  }
+  if (gameState === 'title') {
+    drainInput();
+    TitleScreen.frame();
     requestAnimationFrame(gameLoop);
     return;
   }
@@ -7287,11 +7510,13 @@ function gameLoop() {
 // ?cutscene=1 plays the World 2 story cutscene as Penelope with the Fire Fox,
 // ?testbat=1 starts World 1 with two test bats under the first two islands,
 // ?boss=1 starts the boss fight, ?ending=1 plays the victory sequence (both Penelope + Fire Fox),
-// ?intro=1 plays the story intro as Penelope
+// ?intro=1 plays the story intro (then character select), ?title=1 = the default title screen
 (function applyTestParams() {
   const q = new URLSearchParams(location.search);
   if (q.get('intro') === '1') {
-    IntroCutscene.start('penelope');
+    IntroCutscene.start();                // skips the title; ends at character select
+  } else if (q.get('title') === '1') {
+    TitleScreen.start();
   } else if (q.get('boss') === '1' || q.get('ending') === '1') {
     activeChar = 'penelope';
     selectedPet = 'fox';
