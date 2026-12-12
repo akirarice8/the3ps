@@ -69,6 +69,7 @@ Each pet is a reusable draw function: `drawFireFox / drawIceDog / drawLightningC
 - `?portal=1`: start as Penelope on the ground next to the portal.
 - `?pet=1`: jump straight to pet select as Penelope.
 - `?cutscene=1`: start directly at the World 2 cutscene as Penelope with the Fire Fox.
+- `?testbat=1`: start World 1 as Penelope with two sleeping test bats under the first two sky islands.
 
 ## Enemies
 
@@ -79,6 +80,23 @@ Each pet is a reusable draw function: `drawFireFox / drawIceDog / drawLightningC
 | **Haunted Trees** | Throw poison apples at players. |
 | **Poison Butterflies** | Drop poison dust below their flight path as they move across the screen. |
 | **Robots** | Throw sharp wrenches at players. |
+| **Bats** | Hang asleep from a roost, then swoop down at players who pass below. |
+
+### Bat details (`class Bat extends Enemy`)
+- **Look:** a chubby, cute-spooky dark purple bat (44×30) with big rounded flapping wings, pointy ears, small white fangs and big glowing yellow eyes.
+- **States:** `'sleeping'`, `'swooping'`, `'returning'`, `'fluttering'`.
+  - **Sleeping:** hangs upside down from its `roost` {x, y} (a ceiling or a platform's underside), with wings folded, eyes closed, a gentle sway and the occasional "z".
+  - **Waking:** when the player is within `CFG.BAT_WAKE_RANGE` (260px) horizontally and below it, its eyes flash open and it shakes.
+  - **Swooping and returning:** it dives along a curve through where the player was at the moment it woke, then arcs back up.
+  - **Fluttering:** it flaps back to its roost, rests for `CFG.BAT_REST_FRAMES` (2 s), then sleeps. It can't swoop again until it is back at its roost.
+- **Damage:** touching it costs a heart only while it is swooping or returning (the `harmless` getter, checked by `checkEnemyContact`).
+- **Health:** 2 hp.
+  - Ice arrows freeze it: it turns icy blue, drops to the ground stunned, then flutters home.
+  - Poison vines work as on other enemies.
+  - Future pet attacks should call `takeDamage()` like any enemy.
+- **Swoop speed:** `CFG.BAT_SWOOP_SPEED`.
+- **Placement:** place bats with `makeBat({ x, y })` using the roost point.
+- **Where bats appear:** none in World 1. `?testbat=1` adds two test bats under the first two sky islands.
 
 ## Ending
 Defeat Mallilycent. She drops the special prison key. Use the key to unlock Piper's prison, and Piper the Pixie Fairy is free!
