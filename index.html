@@ -2952,38 +2952,42 @@ function drawFireFox(x, y, size, time, facingRight = true) {
   const t = time;
   _petBegin(x, y, size, facingRight);
 
-  // Fire aura: warm glow plus a ring of flames around the whole fox
-  const glow = ctx.createRadialGradient(0, -6, 10, 0, -6, 76);
-  glow.addColorStop(0, 'rgba(253,186,116,0.6)');
+  // Flames wrapped around the tail (behind it), following the wag
+  const wag = Math.sin(t * 3.2) * 0.14;
+  const th = 0.75 + wag, ct = Math.cos(th), st = Math.sin(th);
+  const tailPt = (u, v) => [-24 + u * ct - v * st, 20 + u * st + v * ct];
+  const [tcx, tcy] = tailPt(-20, 0);
+  const glow = ctx.createRadialGradient(tcx, tcy, 4, tcx, tcy, 40);
+  glow.addColorStop(0, 'rgba(253,186,116,0.65)');
   glow.addColorStop(1, 'rgba(249,115,22,0)');
   ctx.fillStyle = glow;
-  ctx.beginPath(); ctx.arc(0, -6, 76, 0, Math.PI * 2); ctx.fill();
-  const N = 16;
+  ctx.beginPath(); ctx.arc(tcx, tcy, 40, 0, Math.PI * 2); ctx.fill();
+  const N = 10;
   for (let i = 0; i < N; i++) {
     const a = i / N * Math.PI * 2;
-    let rot = a + Math.PI / 2;
-    if (rot > Math.PI) rot -= Math.PI * 2;
-    const low = Math.sin(a) > 0.4;   // flames under the fox stay small
-    const r = (7 + 2.5 * Math.sin(t * 6 + i * 1.9)) * (low ? 0.6 : 1);
+    if (Math.cos(a) > 0.55) continue;            // none where the tail joins the body
+    const [fx, fy] = tailPt(-20 + Math.cos(a) * 25, Math.sin(a) * 14);
+    const nu = Math.cos(a) / 25, nv = Math.sin(a) / 14;
+    const nx = nu * ct - nv * st, ny = nu * st + nv * ct;
+    const rot = Math.atan2(ny, nx) + Math.PI / 2;
     ctx.save();
-    ctx.translate(Math.cos(a) * 46, -6 + Math.sin(a) * 52);
-    ctx.rotate(rot * 0.55 + Math.sin(t * 3 + i) * 0.12);   // lean outward but rise
+    ctx.translate(fx, fy);
+    ctx.rotate(Math.atan2(Math.sin(rot), Math.cos(rot)) * 0.55 + Math.sin(t * 3 + i) * 0.12);
     ctx.globalAlpha = 0.9;
-    _flame(0, 0, r, t + i * 0.37);
+    _flame(0, 0, 6 + 2 * Math.sin(t * 6 + i * 1.9), t + i * 0.37);
     ctx.restore();
   }
   ctx.globalAlpha = 1;
 
-  // Floating flame wisps
+  // Small flame wisps drifting up from the tail
   for (let i = 0; i < 3; i++) {
     const ph = (t * 0.55 + i / 3) % 1;
     ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.8;
-    _flame(-38 + i * 34 + Math.sin(t * 2 + i * 2) * 5, 34 - ph * 86, 3.2, t + i);
+    _flame(tcx - 10 + i * 10 + Math.sin(t * 2 + i * 2) * 4, tcy - 10 - ph * 45, 3, t + i);
   }
   ctx.globalAlpha = 1;
 
   // Big fluffy tail with a cream tip
-  const wag = Math.sin(t * 3.2) * 0.14;
   ctx.save();
   ctx.translate(-24, 20); ctx.rotate(0.75 + wag);
   ctx.fillStyle = '#ea580c';
