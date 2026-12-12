@@ -85,7 +85,13 @@ const CFG = {
   GHOST_FIRE_RATE:   180,
   TREE_FIRE_RATE:    180,
   ROBOT_FIRE_RATE:   150,
+  LEVEL2_WIDTH:     4000,    // World 2 (Dark Castle) length
 };
+
+const VILLAIN_NAME = 'Mallilycent';
+
+// Width of the world currently loaded (World 1 = CFG.WORLD_W, World 2 = CFG.LEVEL2_WIDTH)
+let worldW = CFG.WORLD_W;
 
 // ── roundRect: always call beginPath() first ──────────────────
 // Native roundRect (Chrome/Safari/Firefox) does NOT call beginPath(),
@@ -259,7 +265,7 @@ const TouchControls = (() => {
     grad.addColorStop(0, active ? t.b : t.a);
     grad.addColorStop(1, active ? t.a : t.b);
     ctx.fillStyle = grad;
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = _alpha;
     ctx.roundRect(r.x, r.y + oy, r.w, r.h, 18);
     ctx.fill();
 
@@ -298,13 +304,17 @@ const TouchControls = (() => {
     ctx.textAlign = 'left';
   }
 
-  function draw() {
+  let _alpha = 1;
+  function draw(alpha = 1) {
     if (!IS_TOUCH) return;
+    _alpha = alpha;
+    ctx.globalAlpha = alpha;
     drawBtn('left',  _touch.left);
     drawBtn('right', _touch.right);
     drawBtn('swap',  _swapFlash > 0);
     drawBtn('shoot', _shootFlash > 0);
     drawBtn('jump',  _touch.jump);
+    ctx.globalAlpha = 1;
   }
 
   return { consumeShoot, consumeSwap, consumeJump, draw };
@@ -322,7 +332,7 @@ const Camera = {
     const ty = target.y + target.h / 2 - this.H * 0.52;
     this.x += (tx - this.x) * CFG.CAM_LERP;
     this.y += (ty - this.y) * CFG.CAM_LERP;
-    this.x = Math.max(0, Math.min(this.x, CFG.WORLD_W - this.W));
+    this.x = Math.max(0, Math.min(this.x, worldW - this.W));
     this.y = Math.max(0, Math.min(this.y, CFG.WORLD_H - this.H));
   },
 
@@ -1023,7 +1033,38 @@ class Platform {
     if      (this.style === 'island') this._drawIsland(x, y);
     else if (this.style === 'cloud')  this._drawCloud(x, y);
     else if (this.style === 'ground') this._drawGround(x, y);
+    else if (this.style === 'stone' || this.style === 'stoneFloor') this._drawStone(x, y);
     else                               this._drawThin(x, y);
+  }
+
+  // Castle stone blocks (World 2). Joints are aligned to world x so they scroll correctly.
+  _drawStone(sx, sy) {
+    const floor = this.style === 'stoneFloor';
+    const x0 = Math.max(sx, -10), x1 = Math.min(sx + this.w, canvas.width + 10);
+    if (x1 <= x0) return;
+    ctx.fillStyle = floor ? '#2e2a3d' : '#57534e';
+    ctx.fillRect(x0, sy, x1 - x0, this.h);
+    ctx.fillStyle = floor ? '#433d58' : '#78716c';
+    ctx.fillRect(x0, sy, x1 - x0, 5);
+    ctx.strokeStyle = floor ? '#1c1a27' : '#3f3a36';
+    ctx.lineWidth = 1.5;
+    const bw = floor ? 64 : 40, bh = floor ? 25 : 15;
+    ctx.beginPath();
+    for (let row = 0; row * bh < this.h; row++) {
+      const y = sy + row * bh, yEnd = Math.min(y + bh, sy + this.h);
+      if (row > 0) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
+      let jx = sx + (row % 2) * bw / 2;
+      jx += Math.floor((x0 - jx) / bw) * bw;
+      for (; jx < x1; jx += bw) {
+        if (jx <= x0) continue;
+        ctx.moveTo(jx, y); ctx.lineTo(jx, yEnd);
+      }
+    }
+    ctx.stroke();
+    if (!floor) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(x0, sy + this.h - 4, x1 - x0, 4);
+    }
   }
 
   _drawIsland(sx, sy) {
@@ -1303,7 +1344,7 @@ class Player {
 
     // ── Move & collide X ──────────────────────────────────────
     this.x += this.vx;
-    this.x = Math.max(0, Math.min(this.x, CFG.WORLD_W - this.w));
+    this.x = Math.max(0, Math.min(this.x, worldW - this.w));
     this._resolveX(platforms);
 
     // ── Move & collide Y ──────────────────────────────────────
@@ -2293,7 +2334,7 @@ function updateEnemyProjectiles(player) {
     const p = enemyProjectiles[i];
     p.x += p.vx; p.vy += 0.3; p.y += p.vy; p.age++;
     if (p.type === 'wrench') p.spin = (p.spin ?? 0) + 0.3;
-    if (!p.active || p.x < 0 || p.x > CFG.WORLD_W || p.y > CFG.WORLD_H + 100) {
+    if (!p.active || p.x < 0 || p.x > worldW || p.y > CFG.WORLD_H + 100) {
       enemyProjectiles.splice(i, 1); continue;
     }
     // Check ground / platform landing for goop
@@ -2487,8 +2528,7 @@ const _heartAnims = []; // {idx, scale, anim:'pop'|'break', t}
 
 function resetGame() {
   resetWorld();
-  player = new Player(160, 490, activeChar);
-  pet = selectedPet ? new Pet(selectedPet, player) : null;
+  spawnPlayer();
   snapCamera();
 }
 
@@ -3153,12 +3193,12 @@ const PET_DRAW = { fox: drawFireFox, dog: drawIceDog, cat: drawLightningCat };
 function drawPet(type, x, y, size, t, facingRight) { PET_DRAW[type](x, y, size, t, facingRight); }
 
 // Hero centred at a screen point (used by transitions and Level 2 screen)
-function drawHeroAt(cx, cy, scale, rot, character, t) {
+function drawHeroAt(cx, cy, scale, rot, character, t, state = 'idle', animFrame = 0) {
   const w = 26, h = 52;
   ctx.save();
   ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(scale, scale);
-  if (character === 'penelope') drawPenelopeSprite(-w / 2, -h / 2, w, h, 'idle', 0, false);
-  else                          drawParkerSprite(-w / 2, -h / 2, w, h, 'idle', 0, t * 7.2);
+  if (character === 'penelope') drawPenelopeSprite(-w / 2, -h / 2, w, h, state, animFrame, false);
+  else                          drawParkerSprite(-w / 2, -h / 2, w, h, state, animFrame, t * 7.2);
   ctx.restore();
 }
 
@@ -3288,14 +3328,19 @@ const PetSelect = (() => {
 // ═══════════════════════════════════════════════════════════════
 //  TRANSITIONS
 //  'portal' (3 s whirl + pull-in + fade) → 'blackout' (2 s) →
-//  'petSelect' → 'beam' (1.5 s) → 'level2' placeholder
+//  'petSelect' → 'beam' (1.5 s) → 'cutscene2' → World 2 ('playing')
 // ═══════════════════════════════════════════════════════════════
+// Pointer position in 900×506 canvas space; touchend data lives in changedTouches
+function eventToCanvas(e) {
+  const rect = canvas.getBoundingClientRect();
+  const src = e.changedTouches?.[0] ?? e;
+  return { x: (src.clientX - rect.left) / _cssScale, y: (src.clientY - rect.top) / _cssScale };
+}
+
 const Transitions = (() => {
   const PORTAL_WHIRL_MS = 2200, PORTAL_TOTAL_MS = 3000, BLACKOUT_MS = 2000, BEAM_MS = 1500;
-  const L2_BTN = { x: NATIVE_W / 2 - 140, y: 440, w: 280, h: 48 };
   let t0 = 0;
   let heroStart = null, petStart = null;
-  let l2Hover = false;
   const sparks = [];
 
   function setState(s) { gameState = s; t0 = performance.now(); }
@@ -3438,72 +3483,7 @@ const Transitions = (() => {
       ctx.fillStyle = `rgba(255,255,255,${Math.min(1, (e - 1250) / 250)})`;
       ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
     }
-    if (e >= BEAM_MS) setState('level2');
-  }
-
-  // ── Level 2 placeholder ─────────────────────────────────────
-  function drawLevel2(e, now) {
-    const t = now / 1000;
-    const bg = ctx.createLinearGradient(0, 0, 0, NATIVE_H);
-    bg.addColorStop(0, '#1e1036'); bg.addColorStop(1, '#0b0716');
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
-
-    for (let i = 0; i < 30; i++) {
-      ctx.globalAlpha = 0.25 + 0.35 * (Math.sin(t * 1.5 + i) + 1) / 2;
-      ctx.fillStyle = '#c4b5fd';
-      ctx.beginPath(); ctx.arc((i * 293 + 11) % NATIVE_W, (i * 97 + 5) % 220, 1.2, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    const moon = ctx.createRadialGradient(760, 95, 10, 760, 95, 80);
-    moon.addColorStop(0, 'rgba(254,249,195,0.5)'); moon.addColorStop(1, 'rgba(254,249,195,0)');
-    ctx.fillStyle = moon; ctx.beginPath(); ctx.arc(760, 95, 80, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fef9c3'; ctx.beginPath(); ctx.arc(760, 95, 36, 0, Math.PI * 2); ctx.fill();
-
-    // Castle silhouette
-    ctx.fillStyle = '#120a24';
-    ctx.fillRect(470, 190, 260, 220);
-    ctx.fillRect(430, 140, 60, 270);
-    ctx.fillRect(710, 140, 60, 270);
-    ctx.fillRect(570, 110, 60, 300);
-    for (let cx = 474; cx < 730; cx += 22) ctx.fillRect(cx, 178, 12, 14);
-    ctx.fillStyle = '#2a1650';
-    for (const [tx, ty, tw] of [[430, 140, 60], [710, 140, 60], [570, 110, 60]]) {
-      _tri([tx - 6, ty], [tx + tw + 6, ty], [tx + tw / 2, ty - 60], '#2a1650');
-    }
-    for (const [wx, wy] of [[452, 200], [452, 270], [732, 200], [732, 270], [592, 160], [592, 230], [520, 250], [660, 250]]) {
-      ctx.fillStyle = `rgba(251,191,36,${0.65 + 0.35 * Math.sin(t * 3 + wx)})`;
-      ctx.roundRect(wx, wy, 16, 24, [8, 8, 0, 0]); ctx.fill();
-    }
-    ctx.fillStyle = '#1a1030';
-    ctx.fillRect(0, 410, NATIVE_W, NATIVE_H - 410);
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#e9d5ff';
-    ctx.font = 'bold 36px Georgia';
-    ctx.shadowColor = '#a855f7'; ctx.shadowBlur = 16;
-    ctx.fillText('The Dark Castle - Coming Soon!', NATIVE_W / 2, 62);
-    ctx.shadowBlur = 0;
-
-    drawHeroAt(260, 410 - 26 * 2.2, 2.2, 0, activeChar, t);
-    if (selectedPet) drawPet(selectedPet, 340, 330 + Math.sin(t * 3) * 6, 64, t, false);
-
-    const b = L2_BTN;
-    ctx.fillStyle = l2Hover ? '#c084fc' : '#a855f7';
-    if (l2Hover) { ctx.shadowColor = '#e9d5ff'; ctx.shadowBlur = 14; }
-    ctx.roundRect(b.x, b.y, b.w, b.h, 24); ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 20px Georgia';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('Play World 1 Again', NATIVE_W / 2, b.y + b.h / 2 + 1);
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-
-    if (e < 500) {
-      ctx.fillStyle = `rgba(255,255,255,${1 - e / 500})`;
-      ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
-    }
+    if (e >= BEAM_MS) Cutscene.start();
   }
 
   function frame() {
@@ -3516,46 +3496,1130 @@ const Transitions = (() => {
         break;
       case 'petSelect': PetSelect.draw(now); break;
       case 'beam':      drawBeam(e, now); break;
-      case 'level2':    drawLevel2(e, now); break;
+      case 'cutscene2': Cutscene.frame(); break;
     }
   }
 
-  // ── Pointer / keyboard for petSelect and level2 ─────────────
-  function toCanvasPt(e) {
-    const rect = canvas.getBoundingClientRect();
-    const src = e.changedTouches?.[0] ?? e;
-    return { x: (src.clientX - rect.left) / _cssScale, y: (src.clientY - rect.top) / _cssScale };
-  }
-  const inBtn = p => p.x >= L2_BTN.x && p.x <= L2_BTN.x + L2_BTN.w && p.y >= L2_BTN.y && p.y <= L2_BTN.y + L2_BTN.h;
-
+  // ── Pointer / keyboard for petSelect ────────────────────────
   function onTap(e) {
-    if (gameState === 'petSelect') {
-      if (elapsed() < 250) return;
-      const p = toCanvasPt(e);
-      const i = PetSelect.hitTest(p.x, p.y);
-      if (i >= 0) choosePet(PET_INFO[i].id);
-    } else if (gameState === 'level2') {
-      if (elapsed() < 600) return;
-      if (inBtn(toCanvasPt(e))) playAgain();
-    }
+    if (gameState !== 'petSelect' || elapsed() < 250) return;
+    const p = toCanvasPt(e);
+    const i = PetSelect.hitTest(p.x, p.y);
+    if (i >= 0) choosePet(PET_INFO[i].id);
   }
+  const toCanvasPt = eventToCanvas;
   canvas.addEventListener('click', onTap);
   canvas.addEventListener('touchend', onTap, { passive: false });
   canvas.addEventListener('mousemove', e => {
     const p = toCanvasPt(e);
     PetSelect.setHover(gameState === 'petSelect' ? PetSelect.hitTest(p.x, p.y) : -1);
-    l2Hover = gameState === 'level2' && inBtn(p);
   });
   window.addEventListener('keydown', e => {
     if (gameState === 'petSelect' && elapsed() > 250) {
       const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
       if (i >= 0) choosePet(PET_INFO[i].id);
-    } else if (gameState === 'level2' && elapsed() > 600 && (e.code === 'Enter' || e.code === 'Space')) {
-      playAgain();
     }
   });
 
-  return { setState, startPortal, frame };
+  return { setState, startPortal, playAgain, frame };
+})();
+
+// ═══════════════════════════════════════════════════════════════
+//  SCENE HELPERS  (cached glow sprites, torches, mist, bats)
+//  Glows are pre-rendered once per colour so no gradients are built per frame.
+// ═══════════════════════════════════════════════════════════════
+const _glowCache = {};
+function glowSprite(rgb) {
+  let c = _glowCache[rgb];
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, `rgba(${rgb},1)`);
+    gr.addColorStop(0.35, `rgba(${rgb},0.45)`);
+    gr.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 128, 128);
+    _glowCache[rgb] = c;
+  }
+  return c;
+}
+function drawGlow(x, y, rx, rgb, alpha, ry = rx) {
+  const prev = ctx.globalAlpha;
+  ctx.globalAlpha = prev * alpha;
+  ctx.drawImage(glowSprite(rgb), x - rx, y - ry, rx * 2, ry * 2);
+  ctx.globalAlpha = prev;
+}
+const clamp01   = v => Math.max(0, Math.min(1, v));
+const lerp      = (a, b, k) => a + (b - a) * k;
+const easeInOut = k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+
+function drawTorch(x, y, s, t, seed) {
+  const fl = 0.85 + 0.15 * Math.sin(t * 13 + seed * 3) + 0.08 * Math.sin(t * 29 + seed);
+  drawGlow(x, y - 8 * s, 75 * s * fl, '251,146,60', 0.5);
+  ctx.fillStyle = '#292524';
+  ctx.fillRect(x - 2.5 * s, y, 5 * s, 16 * s);
+  ctx.fillStyle = '#57534e';
+  ctx.fillRect(x - 6 * s, y - 3 * s, 12 * s, 5 * s);
+  _flame(x, y - 5 * s, 5.5 * s * fl, t + seed);
+}
+
+function drawMist(t, y, alpha) {
+  for (let i = 0; i < 6; i++) {
+    const w = 380 + (i % 3) * 120;
+    const x = ((i * 260 + t * (14 + i * 5)) % (NATIVE_W + w + 200)) - w - 100;
+    drawGlow(x + w / 2, y + Math.sin(t * 0.5 + i) * 8 + (i % 2) * 18, w / 2, '203,213,225', alpha, 34);
+  }
+}
+
+function drawBat(x, y, s, t) {
+  const f = Math.sin(t * 16);
+  ctx.fillStyle = '#0f0a1a';
+  ctx.beginPath(); ctx.ellipse(x, y, 4 * s, 3 * s, 0, 0, Math.PI * 2); ctx.fill();
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + side * 7 * s, y - (6 + f * 6) * s, x + side * 14 * s, y - f * 7 * s);
+    ctx.quadraticCurveTo(x + side * 9 * s, y + s, x + side * 3 * s, y + 2 * s);
+    ctx.closePath(); ctx.fill();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  LEVEL 2: THE DARK CASTLE  (placeholder layout until the real level is built)
+// ═══════════════════════════════════════════════════════════════
+function buildCastleWorld() {
+  return [
+    new Platform(0, CFG.GROUND_Y, CFG.LEVEL2_WIDTH, 100, 'stoneFloor'),
+    new Platform(520,  780, 180, 30, 'stone'),
+    new Platform(860,  700, 160, 30, 'stone'),
+    new Platform(1220, 760, 200, 30, 'stone'),
+    new Platform(1600, 680, 160, 30, 'stone'),
+    new Platform(1960, 740, 220, 30, 'stone'),
+    new Platform(2360, 660, 160, 30, 'stone'),
+    new Platform(2720, 720, 200, 30, 'stone'),
+    new Platform(3100, 650, 180, 30, 'stone'),
+    new Platform(3440, 730, 200, 30, 'stone'),
+  ];
+}
+
+// Night sky, moon, distant towers and a torch-lit wall, with parallax
+const BG2 = (() => {
+  let sky = null;
+  const wrap = (v, m) => ((v % m) + m) % m;
+
+  function draw(now) {
+    const t = now / 1000;
+    if (!sky) {
+      sky = ctx.createLinearGradient(0, 0, 0, NATIVE_H);
+      sky.addColorStop(0, '#0f0c29'); sky.addColorStop(0.55, '#1e1b4b'); sky.addColorStop(1, '#3b2a6b');
+    }
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
+
+    for (let i = 0; i < 45; i++) {
+      ctx.globalAlpha = 0.35 + 0.4 * (Math.sin(t * 1.4 + i * 1.7) + 1) / 2;
+      ctx.fillStyle = i % 5 ? '#c7d2fe' : '#fde68a';
+      ctx.fillRect(wrap(i * 211 + 17 - Camera.x * 0.03, 1100) - 100, (i * 137 + 11) % 260, 1.6, 1.6);
+    }
+    ctx.globalAlpha = 1;
+
+    const mx = 690 - Camera.x * 0.02;
+    drawGlow(mx, 105, 130, '254,249,195', 0.35);
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath(); ctx.arc(mx, 105, 44, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(253,230,138,0.6)';
+    for (const [dx, dy, r] of [[-12, -10, 8], [14, 12, 5], [8, -16, 4]]) {
+      ctx.beginPath(); ctx.arc(mx + dx, 105 + dy, r, 0, Math.PI * 2); ctx.fill();
+    }
+
+    const gy = CFG.GROUND_Y - Camera.y;
+
+    // Distant castle silhouettes
+    const off1 = Camera.x * 0.15;
+    for (let k = -1; k < 3; k++) {
+      const bx = k * 600 - wrap(off1, 600);
+      ctx.fillStyle = '#17132e';
+      ctx.fillRect(bx + 40, gy - 260, 50, 260);
+      ctx.fillRect(bx + 90, gy - 180, 160, 180);
+      ctx.fillRect(bx + 250, gy - 300, 60, 300);
+      ctx.fillRect(bx + 310, gy - 150, 200, 150);
+      _tri([bx + 34, gy - 260], [bx + 96, gy - 260], [bx + 65, gy - 310], '#1d1838');
+      _tri([bx + 244, gy - 300], [bx + 316, gy - 300], [bx + 280, gy - 360], '#1d1838');
+      ctx.fillStyle = 'rgba(251,191,36,0.7)';
+      ctx.fillRect(bx + 60, gy - 220, 6, 10);
+      ctx.fillRect(bx + 276, gy - 250, 6, 10);
+      ctx.fillRect(bx + 150, gy - 140, 6, 10);
+    }
+
+    // Near wall with merlons, arched windows and torches
+    const off2 = Camera.x * 0.5;
+    ctx.fillStyle = '#2a2540';
+    ctx.fillRect(0, gy - 150, NATIVE_W, 150);
+    for (let x = -wrap(off2, 40) - 40; x < NATIVE_W + 40; x += 40) ctx.fillRect(x, gy - 168, 22, 18);
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let y = gy - 128; y < gy; y += 22) { ctx.moveTo(0, y); ctx.lineTo(NATIVE_W, y); }
+    ctx.stroke();
+    ctx.fillStyle = '#16122a';
+    for (let x = -wrap(off2, 210) - 210; x < NATIVE_W + 210; x += 210) {
+      ctx.roundRect(x + 60, gy - 120, 34, 60, [17, 17, 0, 0]); ctx.fill();
+    }
+    for (let x = -wrap(off2, 420) - 420; x < NATIVE_W + 420; x += 420) {
+      drawTorch(x + 165, gy - 95, 1, t, Math.round((x + off2) / 420));
+    }
+    drawMist(t, gy - 40, 0.1);
+  }
+
+  return { draw };
+})();
+
+// Door at the end of the placeholder level: returns to World 1 character select
+const CastleExit = {
+  x: 3860, w: 70, h: 110,
+  touches(p) {
+    return p.x + p.w > this.x + 10 && p.x < this.x + this.w - 10 && p.y + p.h > CFG.GROUND_Y - this.h;
+  },
+  draw() {
+    if (!Camera.inView(this.x - 80, CFG.GROUND_Y - 200, 230, 200)) return;
+    const s = Camera.toScreen(this.x, CFG.GROUND_Y - this.h);
+    ctx.fillStyle = '#44403c';
+    ctx.roundRect(s.x - 8, s.y - 8, this.w + 16, this.h + 8, [42, 42, 0, 0]); ctx.fill();
+    ctx.fillStyle = '#5b3416';
+    ctx.roundRect(s.x, s.y, this.w, this.h, [35, 35, 0, 0]); ctx.fill();
+    ctx.strokeStyle = '#3f2410'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let k = 1; k < 4; k++) { ctx.moveTo(s.x + this.w * k / 4, s.y + 6); ctx.lineTo(s.x + this.w * k / 4, s.y + this.h); }
+    ctx.stroke();
+    ctx.strokeStyle = '#a8a29e'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(s.x + this.w - 14, s.y + 62, 5, 0, Math.PI * 2); ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e9d5ff';
+    ctx.font = 'bold 15px Georgia';
+    ctx.fillText('More castle coming soon!', s.x + this.w / 2, s.y - 36);
+    ctx.font = '12px Georgia';
+    ctx.fillText('Enter the door to play World 1 again', s.x + this.w / 2, s.y - 18);
+    ctx.textAlign = 'left';
+  },
+};
+
+function drawWorld2(now) {
+  BG2.draw(now);
+  for (const p of platforms) p.draw();
+  CastleExit.draw();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  STONE CROW
+//  drawCrow(x, y, size, opts): x,y = body centre, size ≈ height in px.
+//  opts.stone   0..1  fraction still stone (stone stays on the tail side, so it
+//                     turns black from head to tail as this goes 1 → 0)
+//  opts.eyeGlow 0..1, opts.wing = spread angle in radians (omit = folded),
+//  opts.legs (default true), opts.facingRight (default true)
+// ═══════════════════════════════════════════════════════════════
+const _CROW_SPECKS = Array.from({ length: 22 }, (_, i) => [((i * 37) % 60) - 32, ((i * 53) % 30) - 16, 1 + (i % 3) * 0.6]);
+const CROW_BLACK = { body: '#111118', shade: '#262636', wing: '#1b1b26', beak: '#facc15', eye: '#fde047', legs: '#facc15', sheen: 'rgba(165,180,252,0.45)' };
+const CROW_STONE = { body: '#9ca3af', shade: '#6b7280', wing: '#8b929c', beak: '#a8a29e', eye: '#4b5563', legs: '#78716c', sheen: 'rgba(255,255,255,0.18)' };
+
+function _crowWing(p, ang, far) {
+  ctx.save();
+  ctx.translate(far ? 4 : 0, far ? -11 : -8);
+  ctx.rotate(ang);
+  ctx.fillStyle = far ? p.shade : p.wing;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(-16, -18, -44, -22);
+  ctx.lineTo(-54, -14); ctx.lineTo(-44, -9); ctx.lineTo(-50, -4); ctx.lineTo(-38, -1);
+  ctx.lineTo(-42, 4); ctx.lineTo(-28, 4);
+  ctx.quadraticCurveTo(-12, 6, 0, 4);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function _crowBody(p, o, isStone) {
+  const spread = o.wing != null;
+  if (spread) _crowWing(p, o.wing * 0.8 + 0.1, true);
+  ctx.fillStyle = p.shade;
+  ctx.beginPath();
+  ctx.moveTo(-22, 0); ctx.lineTo(-58, -8); ctx.lineTo(-61, 4); ctx.lineTo(-56, 14); ctx.lineTo(-20, 10);
+  ctx.closePath(); ctx.fill();
+  if (o.legs !== false) {
+    ctx.strokeStyle = p.legs; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-3, 15); ctx.lineTo(-5, 30); ctx.lineTo(-11, 32); ctx.moveTo(-5, 30); ctx.lineTo(1, 32);
+    ctx.moveTo(7, 15); ctx.lineTo(8, 30); ctx.lineTo(2, 32); ctx.moveTo(8, 30); ctx.lineTo(14, 32);
+    ctx.stroke();
+  }
+  ctx.fillStyle = p.body;
+  ctx.beginPath(); ctx.ellipse(0, 0, 30, 19, -0.15, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(24, -16, 13, 0, Math.PI * 2); ctx.fill();
+  _tri([33, -21], [55, -13], [33, -9], p.beak);
+  if (!spread) {
+    ctx.fillStyle = p.wing;
+    ctx.beginPath(); ctx.ellipse(-6, -1, 26, 12, -0.12, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = p.shade; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(-26, 2); ctx.lineTo(-8, 4); ctx.moveTo(-24, -4); ctx.lineTo(-6, -2); ctx.stroke();
+  } else {
+    _crowWing(p, o.wing, false);
+  }
+  ctx.strokeStyle = p.sheen; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(0, 2, 22, -2.6, -1.2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(24, -16, 9, -2.4, -1.2); ctx.stroke();
+  if (isStone) {
+    ctx.fillStyle = 'rgba(55,65,81,0.35)';
+    for (const [sx, sy, r] of _CROW_SPECKS) { ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill(); }
+    ctx.strokeStyle = 'rgba(55,65,81,0.6)'; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(14, -6); ctx.quadraticCurveTo(20, 2, 16, 10);
+    ctx.moveTo(30, -26); ctx.quadraticCurveTo(22, -24, 18, -16);
+    ctx.stroke();
+  }
+  ctx.fillStyle = p.eye;
+  ctx.beginPath(); ctx.arc(28, -19, 3, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawCrow(x, y, size, opts = {}) {
+  const stone = opts.stone ?? 0;
+  ctx.save();
+  ctx.translate(x, y);
+  const s = size / 70;
+  ctx.scale(opts.facingRight === false ? -s : s, s);
+  if (stone < 1) _crowBody(CROW_BLACK, opts, false);
+  if (stone > 0) {
+    const bx = -62 + stone * 124;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(-80, -60, bx + 80, 120); ctx.clip();
+    _crowBody(CROW_STONE, opts, true);
+    if (stone < 1) {
+      ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(bx - 1, -34);
+      for (let k = 0; k < 7; k++) ctx.lineTo(bx - 1 - (k % 2) * 5, -34 + (k + 1) * 10);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (opts.eyeGlow) {
+    drawGlow(28, -19, 14 * opts.eyeGlow, '253,224,71', 0.9);
+    if (opts.eyeGlow > 0.3) {
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.arc(28, -19, 3, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  VILLAIN SPRITE — Mallilycent (original design)
+//  drawVillain(x, y, size, t, opts): x,y = point between her feet,
+//  size = full height in px. Local units: height 100, feet at y=0.
+//  opts.headTurn 0..1 (turn toward her shoulder), opts.smile 0..1.
+//  VILLAIN_HAND is the local position of her raised left hand (holds the cage).
+// ═══════════════════════════════════════════════════════════════
+const VILLAIN_HAND = { x: -28, y: -60 };
+
+function villainHandPos(x, y, size) {
+  const s = size / 100;
+  return { x: x + VILLAIN_HAND.x * s, y: y + VILLAIN_HAND.y * s };
+}
+
+function drawVillain(x, y, size, t, opts = {}) {
+  const s = size / 100;
+  const turn = opts.headTurn ?? 0;
+  const smile = opts.smile ?? 0.5;
+  const sway = Math.sin(t * 1.6);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+
+  // Red aura and rising embers
+  drawGlow(0, -50, 48, '220,38,38', 0.22, 58);
+  for (let i = 0; i < 7; i++) {
+    const k = (t * 0.35 + i / 7) % 1;
+    ctx.globalAlpha = Math.sin(k * Math.PI) * 0.9;
+    ctx.fillStyle = i % 2 ? '#fb923c' : '#ef4444';
+    ctx.beginPath();
+    ctx.arc(Math.sin(i * 2.3 + t * 1.5) * 26, -k * 95, 0.9 + (i % 3) * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Billowing cloak (behind body)
+  ctx.fillStyle = '#7f1d1d';
+  ctx.beginPath();
+  ctx.moveTo(-10, -74);
+  ctx.bezierCurveTo(-26, -55, -30 - sway * 3, -25, -36 - sway * 5, 0);
+  for (let k = 0; k <= 6; k++) ctx.lineTo(-36 - sway * 5 + k * 12 + sway * k * 0.6, Math.sin(t * 3 + k) * 2 + (k % 2) * 3);
+  ctx.bezierCurveTo(34 + sway * 3, -25, 26, -55, 10, -74);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#450a0a';
+  ctx.beginPath();
+  ctx.moveTo(-6, -70); ctx.lineTo(-24 - sway * 4, 0); ctx.lineTo(24 + sway * 2, 0); ctx.lineTo(6, -70);
+  ctx.closePath(); ctx.fill();
+
+  // Staff in her right hand (screen right), floating crimson orb
+  ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(24, 0); ctx.lineTo(24, -92); ctx.stroke();
+  ctx.strokeStyle = '#44403c'; ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(24, -92); ctx.quadraticCurveTo(18, -98, 21, -104);
+  ctx.moveTo(24, -92); ctx.quadraticCurveTo(30, -98, 27, -104);
+  ctx.stroke();
+  const orbY = -103 + Math.sin(t * 2.2) * 1.8;
+  drawGlow(24, orbY, 14, '239,68,68', 0.75);
+  ctx.fillStyle = '#b91c1c';
+  ctx.beginPath(); ctx.arc(24, orbY, 4.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fecaca';
+  ctx.beginPath(); ctx.arc(22.6, orbY - 1.4, 1.2, 0, Math.PI * 2); ctx.fill();
+
+  // Long jet-black hair flowing down her back (behind the robe and collar)
+  ctx.fillStyle = '#09090b';
+  ctx.beginPath();
+  ctx.moveTo(-7, -80);
+  ctx.quadraticCurveTo(-11, -66, -12 - sway * 1.5, -46);
+  ctx.quadraticCurveTo(0, -42, 12 - sway * 1.5, -46);
+  ctx.quadraticCurveTo(11, -66, 7, -80);
+  ctx.closePath(); ctx.fill();
+
+  // Robe: midnight blue with crimson panel and trim
+  ctx.fillStyle = '#1e1b4b';
+  ctx.beginPath();
+  ctx.moveTo(-9, -66);
+  ctx.quadraticCurveTo(-14, -30, -22, 0);
+  ctx.lineTo(22, 0);
+  ctx.quadraticCurveTo(14, -30, 9, -66);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#991b1b';
+  ctx.beginPath(); ctx.moveTo(-3, -50); ctx.lineTo(-8, 0); ctx.lineTo(8, 0); ctx.lineTo(3, -50); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.moveTo(-22, -0.5); ctx.lineTo(22, -0.5); ctx.stroke();
+  ctx.fillStyle = '#312e81';
+  ctx.fillRect(-8, -52, 16, 2.5);                    // belt
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath(); ctx.arc(0, -50.8, 1.6, 0, Math.PI * 2); ctx.fill();
+
+  // Right arm (to staff)
+  ctx.fillStyle = '#1e1b4b';
+  ctx.beginPath(); ctx.moveTo(7, -64); ctx.quadraticCurveTo(18, -56, 23, -48); ctx.lineTo(20, -45); ctx.quadraticCurveTo(14, -52, 6, -58); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#e7e5f4';
+  ctx.beginPath(); ctx.arc(23.5, -47, 2.2, 0, Math.PI * 2); ctx.fill();
+
+  // Left arm raised out to hold the cage, with a long draping sleeve
+  ctx.fillStyle = '#1e1b4b';
+  ctx.beginPath();
+  ctx.moveTo(-7, -65); ctx.quadraticCurveTo(-18, -64, -27, -62);
+  ctx.lineTo(-28, -58); ctx.quadraticCurveTo(-20, -55, -16, -48 + sway); ctx.quadraticCurveTo(-12, -55, -6, -59);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#e7e5f4';
+  ctx.beginPath(); ctx.arc(VILLAIN_HAND.x, VILLAIN_HAND.y, 2.3, 0, Math.PI * 2); ctx.fill();
+
+  // High pointed collar (behind head)
+  _tri([-4, -70], [-17, -90], [-9, -66], '#991b1b');
+  _tri([4, -70], [17, -90], [9, -66], '#991b1b');
+  _tri([-4, -70], [-13, -86], [-8, -67], '#1e1b4b');
+  _tri([4, -70], [13, -86], [8, -67], '#1e1b4b');
+
+  // Head (turns toward the crow on her right shoulder)
+  ctx.save();
+  ctx.translate(0, -78);
+  const hx = turn * 1.8;
+  ctx.fillStyle = '#e7e5f4';
+  ctx.fillRect(-2 + hx * 0.5, 4, 4, 6);                      // neck
+  ctx.beginPath(); ctx.ellipse(hx, 0, 6.2, 7.6, 0, 0, Math.PI * 2); ctx.fill();
+  // Centre-parted jet-black hair framing the face
+  ctx.fillStyle = '#09090b';
+  ctx.beginPath();
+  ctx.moveTo(hx, -7.8);
+  ctx.quadraticCurveTo(-6 + hx, -8.5, -7.2 + hx, -1);
+  ctx.quadraticCurveTo(-7.4 + hx, 5, -8 + hx, 9);
+  ctx.lineTo(-5.6 + hx, 7);
+  ctx.quadraticCurveTo(-5.4 + hx, 0, -3 + hx, -5);
+  ctx.quadraticCurveTo(-1 + hx, -6, hx, -6.4);
+  ctx.quadraticCurveTo(1 + hx, -6, 3 + hx, -5);
+  ctx.quadraticCurveTo(5.4 + hx, 0, 5.6 + hx, 7);
+  ctx.lineTo(8 + hx, 9);
+  ctx.quadraticCurveTo(7.4 + hx, 5, 7.2 + hx, -1);
+  ctx.quadraticCurveTo(6 + hx, -8.5, hx, -7.8);
+  ctx.closePath(); ctx.fill();
+  // Glowing orange eyes, sharp brows
+  const ex = hx + turn * 1.2;
+  drawGlow(ex - 2.2, -0.6, 3.2, '251,146,60', 0.8);
+  drawGlow(ex + 2.2, -0.6, 3.2, '251,146,60', 0.8);
+  ctx.fillStyle = '#fb923c';
+  ctx.beginPath(); ctx.ellipse(ex - 2.2, -0.6, 1.3, 0.8, 0.15, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(ex + 2.2, -0.6, 1.3, 0.8, -0.15, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#09090b'; ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(ex - 3.8, -2.6); ctx.lineTo(ex - 0.8, -1.6);
+  ctx.moveTo(ex + 3.8, -2.6); ctx.lineTo(ex + 0.8, -1.6);
+  ctx.stroke();
+  // Narrow sharp smile
+  ctx.strokeStyle = '#7f1d1d'; ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(ex - 2.4, 3.2);
+  ctx.quadraticCurveTo(ex, 3.2 + smile * 1.6, ex + 2.4, 3.2 - smile * 1.2);
+  ctx.stroke();
+  // Crown of curved black thorny briars with a crimson gem
+  ctx.strokeStyle = '#18181b'; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-5.5 + hx, -5.5); ctx.quadraticCurveTo(hx, -8, 5.5 + hx, -5.5);
+  for (const [bx, dir] of [[-4.6, -1], [-2, -1], [2, 1], [4.6, 1]]) {
+    ctx.moveTo(bx + hx, -6.6);
+    ctx.quadraticCurveTo(bx + hx + dir * 2.5, -11, bx + hx + dir * 1, -15);
+  }
+  ctx.moveTo(hx, -7.4); ctx.lineTo(hx, -14);
+  ctx.stroke();
+  drawGlow(hx, -9.5, 4, '239,68,68', 0.9);
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath(); ctx.moveTo(hx, -11.6); ctx.lineTo(hx + 1.4, -9.4); ctx.lineTo(hx, -7.4); ctx.lineTo(hx - 1.4, -9.4); ctx.closePath(); ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  PIPER SPRITE — little pixie sister (younger, big head, scared but hopeful)
+//  drawPiper(x, y, size, t): x,y = centre of her body, size ≈ full height px.
+//  Local units: height 100, centred on 0,0.
+// ═══════════════════════════════════════════════════════════════
+function drawPiper(x, y, size, t) {
+  const s = size / 100;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+
+  // Shimmering iridescent wings
+  const flap = Math.sin(t * 9) * 0.12;
+  for (const side of [-1, 1]) {
+    for (const [ry, rx, oy, hueOff] of [[18, 26, -6, 0], [12, 16, 12, 60]]) {
+      ctx.save();
+      ctx.translate(side * 6, oy);
+      ctx.rotate(side * (0.5 + flap));
+      ctx.fillStyle = `hsla(${(t * 70 + hueOff + (side > 0 ? 40 : 0)) % 360},85%,80%,0.55)`;
+      ctx.beginPath(); ctx.ellipse(side * rx * 0.75, -4, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Dress (pastel pink-purple) and little legs
+  ctx.fillStyle = '#fde2e4';
+  ctx.fillRect(-6, 30, 4, 12); ctx.fillRect(2, 30, 4, 12);
+  ctx.fillStyle = '#c084fc';
+  ctx.beginPath(); ctx.ellipse(-4, 43, 4, 2.4, 0, 0, Math.PI * 2); ctx.ellipse(4, 43, 4, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f0abfc';
+  ctx.beginPath();
+  ctx.moveTo(-8, 2); ctx.lineTo(-20, 32); ctx.quadraticCurveTo(0, 38, 20, 32); ctx.lineTo(8, 2);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#e9d5ff';
+  for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.arc(k * 8, 33 + Math.abs(k) * -0.6, 3.6, 0, Math.PI); ctx.fill(); }
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  for (const [sx, sy] of [[-6, 14], [5, 20], [-2, 26], [9, 10]]) {
+    ctx.beginPath(); ctx.arc(sx, sy, 1, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Arms reaching up and out to hold the bars
+  ctx.strokeStyle = '#fde2e4'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-7, 6); ctx.lineTo(-18, 6);
+  ctx.moveTo(7, 6); ctx.lineTo(18, 6);
+  ctx.stroke();
+
+  // Big head
+  ctx.fillStyle = '#fde047';                                // blonde hair (back)
+  ctx.beginPath(); ctx.ellipse(0, -22, 22, 24, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-17, -6, 6, 12, 0.2, 0, Math.PI * 2); ctx.ellipse(17, -6, 6, 12, -0.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fde2e4';
+  ctx.beginPath(); ctx.ellipse(0, -18, 17, 18, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#facc15';                                // fringe
+  ctx.beginPath();
+  ctx.moveTo(-18, -22); ctx.quadraticCurveTo(-10, -42, 4, -38); ctx.quadraticCurveTo(16, -38, 18, -22);
+  ctx.quadraticCurveTo(10, -30, 2, -26); ctx.quadraticCurveTo(-8, -32, -18, -22);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f472b6';                                // tiny bow
+  _tri([10, -38], [18, -44], [18, -34], '#f472b6');
+  _tri([10, -38], [3, -44], [3, -34], '#f472b6');
+
+  // Big worried-but-hopeful eyes
+  for (const ex of [-7, 7]) {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.ellipse(ex, -16, 4.6, 5.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3b82f6';
+    ctx.beginPath(); ctx.arc(ex, -15, 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath(); ctx.arc(ex, -15, 1.8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(ex - 1.2, -16.6, 1.2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = '#a16207'; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-11, -24); ctx.lineTo(-4, -26);
+  ctx.moveTo(11, -24); ctx.lineTo(4, -26);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(244,114,182,0.45)';
+  ctx.beginPath(); ctx.arc(-11, -9, 3, 0, Math.PI * 2); ctx.arc(11, -9, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#9f1239';
+  ctx.beginPath(); ctx.ellipse(0, -7, 2, 2.6, 0, 0, Math.PI * 2); ctx.fill();   // small "o" mouth
+
+  ctx.restore();
+}
+
+// Hanging golden birdcage. x,y = the hook it hangs from; scale 1 ≈ 150px tall.
+// Pivots and sways around the hook; Piper sits inside holding the bars.
+function drawBirdcage(x, y, scale, t, sway) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(sway);
+  ctx.scale(scale, scale);
+  const gold = '#eab308', goldD = '#a16207';
+
+  ctx.strokeStyle = goldD; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 6, 6, Math.PI, 0); ctx.stroke();             // hook ring
+  ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(0, 22); ctx.stroke();
+
+  // Back bars
+  ctx.strokeStyle = goldD; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let k = -3; k <= 3; k += 2) { ctx.moveTo(k * 11, 50); ctx.lineTo(k * 11, 146); }
+  ctx.stroke();
+
+  drawPiper(0, 112, 66, t);
+
+  // Dome
+  ctx.strokeStyle = gold; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-42, 50); ctx.bezierCurveTo(-42, 14, 42, 14, 42, 50); ctx.stroke();
+  ctx.lineWidth = 2;
+  for (const k of [-0.5, 0, 0.5]) {
+    ctx.beginPath(); ctx.moveTo(0, 22); ctx.quadraticCurveTo(k * 70, 26, k * 84, 50); ctx.stroke();
+  }
+  ctx.fillStyle = gold;
+  ctx.beginPath(); ctx.arc(0, 22, 4, 0, Math.PI * 2); ctx.fill();
+
+  // Front bars
+  ctx.strokeStyle = gold; ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  for (let k = -4; k <= 4; k++) { ctx.moveTo(k * 10.5, 50); ctx.lineTo(k * 10.5, 148); }
+  ctx.stroke();
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(0, 50, 42, 6, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 98, 42, 6, 0, 0, Math.PI); ctx.stroke();
+  ctx.fillStyle = goldD;
+  ctx.beginPath(); ctx.ellipse(0, 150, 46, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = gold;
+  ctx.beginPath(); ctx.ellipse(0, 147, 44, 6, 0, 0, Math.PI * 2); ctx.fill();
+
+  // Piper's hands wrapped around the front bars
+  ctx.fillStyle = '#fde2e4';
+  for (const hx of [-12.5, 12.5]) { ctx.beginPath(); ctx.arc(hx, 116, 2.8, 0, Math.PI * 2); ctx.fill(); }
+
+  drawGlow(0, 90, 70, '253,224,71', 0.12);
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CUTSCENE — World 2 story intro ('cutscene2')
+//  Data-driven: each scene has an id, duration and optional fades.
+//  A: hero reaches the castle gates; B: the stone crow awakens;
+//  C: fly-through of Level 2; D: Mallilycent's tower; E: pan back to start.
+// ═══════════════════════════════════════════════════════════════
+const CUTSCENE_TIMELINE = (() => {
+  const scenes = [
+    { id: 'gates', dur: 6000, fadeIn: 500, fadeInColor: '255,255,255' },
+    { id: 'crow',  dur: 4500, fadeOut: 400 },
+    { id: 'fly',   dur: 7000, fadeIn: 400, fadeOut: 400 },
+    { id: 'tower', dur: 8000, fadeIn: 400, fadeOut: 400 },
+    { id: 'back',  dur: 4500, fadeIn: 400 },
+  ];
+  let start = 0;
+  for (const sc of scenes) { sc.start = start; start += sc.dur; }
+  return scenes;
+})();
+const CUTSCENE_TOTAL = CUTSCENE_TIMELINE.reduce((a, sc) => a + sc.dur, 0);
+const LETTERBOX_H = 52;
+
+let hudFadeStart = -Infinity;   // when the HUD and touch buttons start fading back in
+
+const Cutscene = (() => {
+  let t0 = 0;
+  let skipHover = false;
+  const SKIP = { x: NATIVE_W - 100, y: 12, w: 86, h: 30 };
+  const chips = [];             // falling stone flakes / dust puffs in scene B
+  let chipsSpawned = false, dustSpawned = false;
+  let gateCanvas = null, towerCanvas = null;
+
+  // Gate layout (screen space, scene A/B)
+  const DOOR = { cx: 450, x0: 395, x1: 505, top: 270, bottom: 400, r: 55 };
+  const CROW_POS = { x: 450, y: 118, size: 46 };
+  const FEET_Y = 400;
+
+  // ── Pre-rendered backdrops (built once, drawn with drawImage) ──
+  function makeCanvas(draw) {
+    const c = document.createElement('canvas');
+    c.width = NATIVE_W; c.height = NATIVE_H;
+    const g = c.getContext('2d');
+    draw(g);
+    return c;
+  }
+
+  function buildGate() {
+    return makeCanvas(g => {
+      const sky = g.createLinearGradient(0, 0, 0, NATIVE_H);
+      sky.addColorStop(0, '#0b0a24'); sky.addColorStop(0.6, '#24205a'); sky.addColorStop(1, '#3b2a6b');
+      g.fillStyle = sky; g.fillRect(0, 0, NATIVE_W, NATIVE_H);
+      for (let i = 0; i < 60; i++) {
+        g.fillStyle = i % 6 ? 'rgba(199,210,254,0.8)' : 'rgba(253,230,138,0.9)';
+        g.fillRect((i * 173 + 29) % NATIVE_W, (i * 89 + 7) % 280, 1.6, 1.6);
+      }
+      // Moon with halo
+      const halo = g.createRadialGradient(730, 115, 30, 730, 115, 150);
+      halo.addColorStop(0, 'rgba(254,249,195,0.35)'); halo.addColorStop(1, 'rgba(254,249,195,0)');
+      g.fillStyle = halo; g.fillRect(560, 0, 340, 280);
+      g.fillStyle = '#fef9c3'; g.beginPath(); g.arc(730, 115, 52, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(253,230,138,0.6)';
+      for (const [dx, dy, r] of [[-15, -12, 10], [18, 14, 7], [10, -20, 5]]) { g.beginPath(); g.arc(730 + dx, 115 + dy, r, 0, Math.PI * 2); g.fill(); }
+      // Distant hills
+      g.fillStyle = '#1a1538';
+      g.beginPath(); g.moveTo(0, 360);
+      for (let x = 0; x <= NATIVE_W; x += 60) g.lineTo(x, 340 + Math.sin(x * 0.012) * 18);
+      g.lineTo(NATIVE_W, NATIVE_H); g.lineTo(0, NATIVE_H); g.closePath(); g.fill();
+      // Ground
+      g.fillStyle = '#221d33'; g.fillRect(0, FEET_Y, NATIVE_W, NATIVE_H - FEET_Y);
+      g.fillStyle = '#2e2a3d'; g.fillRect(0, FEET_Y, NATIVE_W, 6);
+      g.strokeStyle = '#1c1a27'; g.lineWidth = 2;
+      for (let x = 0; x < NATIVE_W; x += 64) { g.beginPath(); g.moveTo(x, FEET_Y + 6); g.lineTo(x + 20, NATIVE_H); g.stroke(); }
+
+      const stoneBlocks = (x0, y0, x1, y1, bw, bh) => {
+        g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1.2;
+        for (let y = y0, row = 0; y < y1; y += bh, row++) {
+          g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke();
+          for (let x = x0 + (row % 2 ? bw / 2 : 0); x < x1; x += bw) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, Math.min(y + bh, y1)); g.stroke(); }
+        }
+      };
+      // Central wall and towers
+      g.fillStyle = '#3a3550'; g.fillRect(370, 170, 160, FEET_Y - 170);
+      for (let x = 370; x < 530; x += 26) g.fillRect(x, 154, 15, 16);
+      for (const tx of [290, 530]) {
+        g.fillStyle = '#433d5c'; g.fillRect(tx, 120, 80, FEET_Y - 120);
+        for (let x = tx - 4; x < tx + 84; x += 22) g.fillRect(x, 106, 13, 16);
+        g.fillStyle = '#2a1650';
+        g.beginPath(); g.moveTo(tx - 8, 106); g.lineTo(tx + 88, 106); g.lineTo(tx + 40, 30); g.closePath(); g.fill();
+        g.fillStyle = '#1a1030';
+        g.beginPath(); g.moveTo(tx + 40, 30); g.lineTo(tx + 88, 106); g.lineTo(tx + 60, 106); g.closePath(); g.fill();
+        stoneBlocks(tx, 122, tx + 80, FEET_Y, 26, 18);
+        g.fillStyle = '#100a1e';
+        g.beginPath(); g.roundRect(tx + 32, 170, 16, 30, [8, 8, 0, 0]); g.fill();
+        g.fillStyle = 'rgba(251,191,36,0.75)';
+        g.beginPath(); g.roundRect(tx + 34, 174, 12, 24, [6, 6, 0, 0]); g.fill();
+      }
+      stoneBlocks(370, 172, 530, FEET_Y, 30, 20);
+      // Arch frame (keystones) and pedestal for the crow
+      g.fillStyle = '#5b5575';
+      g.beginPath(); g.arc(DOOR.cx, DOOR.top, DOOR.r + 12, Math.PI, 0); g.lineTo(DOOR.x1 + 12, DOOR.bottom); g.lineTo(DOOR.x0 - 12, DOOR.bottom); g.closePath(); g.fill();
+      g.fillStyle = '#4b4566';
+      g.fillRect(DOOR.cx - 26, 140, 52, 14);
+      g.fillRect(DOOR.cx - 20, 152, 40, 4);
+      // Spiky iron fence
+      g.strokeStyle = '#0b0a14'; g.fillStyle = '#0b0a14'; g.lineWidth = 3;
+      for (const [fx0, fx1] of [[0, 284], [616, NATIVE_W]]) {
+        g.fillRect(fx0, 332, fx1 - fx0, 4);
+        g.fillRect(fx0, 384, fx1 - fx0, 4);
+        for (let x = fx0 + 8; x < fx1; x += 18) {
+          g.beginPath(); g.moveTo(x, FEET_Y); g.lineTo(x, 318); g.stroke();
+          g.beginPath(); g.moveTo(x - 4, 320); g.lineTo(x, 306); g.lineTo(x + 4, 320); g.closePath(); g.fill();
+        }
+      }
+    });
+  }
+
+  function buildTower() {
+    return makeCanvas(g => {
+      g.fillStyle = '#1b1830'; g.fillRect(0, 0, NATIVE_W, NATIVE_H);
+      g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 1.5;
+      for (let y = 0, row = 0; y < 420; y += 28, row++) {
+        g.beginPath(); g.moveTo(0, y); g.lineTo(NATIVE_W, y); g.stroke();
+        for (let x = row % 2 ? 30 : 0; x < NATIVE_W; x += 60) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 28); g.stroke(); }
+      }
+      // Stained-glass windows
+      const pane = [['#7c3aed', '#be123c', '#1d4ed8'], ['#be123c', '#7c3aed', '#047857']];
+      for (const [wx, pi] of [[90, 0], [700, 1]]) {
+        const w = 110, top = 70, bot = 330;
+        g.fillStyle = '#0c0a16';
+        g.beginPath(); g.moveTo(wx - 8, bot + 8); g.lineTo(wx - 8, top + w / 2); g.arc(wx + w / 2, top + w / 2, w / 2 + 8, Math.PI, 0); g.lineTo(wx + w + 8, bot + 8); g.closePath(); g.fill();
+        g.save();
+        g.beginPath(); g.moveTo(wx, bot); g.lineTo(wx, top + w / 2); g.arc(wx + w / 2, top + w / 2, w / 2, Math.PI, 0); g.lineTo(wx + w, bot); g.closePath(); g.clip();
+        for (let r = 0; r < 9; r++) for (let c = 0; c < 3; c++) {
+          g.fillStyle = pane[pi][(r + c) % 3];
+          g.fillRect(wx + c * w / 3, top + r * 30, w / 3, 30);
+        }
+        g.fillStyle = 'rgba(253,230,138,0.85)';
+        g.beginPath(); g.arc(wx + w / 2, top + 60, 18, 0, Math.PI * 2); g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(wx, top, w, bot - top);
+        g.strokeStyle = '#0c0a16'; g.lineWidth = 3;
+        for (let c = 1; c < 3; c++) { g.beginPath(); g.moveTo(wx + c * w / 3, top); g.lineTo(wx + c * w / 3, bot); g.stroke(); }
+        for (let r = 1; r < 9; r++) { g.beginPath(); g.moveTo(wx, top + r * 30); g.lineTo(wx + w, top + r * 30); g.stroke(); }
+        g.beginPath(); g.arc(wx + w / 2, top + 60, 18, 0, Math.PI * 2); g.stroke();
+        g.restore();
+        // Coloured light spilling onto the floor
+        g.fillStyle = 'rgba(167,139,250,0.08)';
+        g.beginPath(); g.moveTo(wx, bot); g.lineTo(wx + w, bot); g.lineTo(wx + w + 70, 480); g.lineTo(wx + 30, 480); g.closePath(); g.fill();
+      }
+      // Pillars
+      for (const px of [250, 620]) {
+        g.fillStyle = '#2a2540'; g.fillRect(px, 0, 34, 420);
+        g.fillStyle = '#3a3550'; g.fillRect(px + 4, 0, 8, 420);
+      }
+      // Floor and crimson carpet
+      g.fillStyle = '#14111f'; g.fillRect(0, 420, NATIVE_W, NATIVE_H - 420);
+      g.strokeStyle = 'rgba(255,255,255,0.05)';
+      for (let x = -400; x < NATIVE_W + 400; x += 70) { g.beginPath(); g.moveTo(450 + (x - 450) * 0.4, 420); g.lineTo(x, NATIVE_H); g.stroke(); }
+      g.fillStyle = '#7f1d1d';
+      g.beginPath(); g.moveTo(500, 420); g.lineTo(620, 420); g.lineTo(720, NATIVE_H); g.lineTo(400, NATIVE_H); g.closePath(); g.fill();
+      g.strokeStyle = '#ca8a04'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(506, 420); g.lineTo(410, NATIVE_H); g.moveTo(614, 420); g.lineTo(710, NATIVE_H); g.stroke();
+      // Throne behind her
+      g.fillStyle = '#0c0a16';
+      g.beginPath(); g.moveTo(600, 420); g.lineTo(600, 230); g.lineTo(620, 190); g.lineTo(640, 230); g.lineTo(660, 175); g.lineTo(680, 230); g.lineTo(700, 190); g.lineTo(720, 230); g.lineTo(720, 420); g.closePath(); g.fill();
+      g.fillStyle = '#4c1d95'; g.fillRect(612, 250, 96, 170);
+    });
+  }
+
+  // ── Small drawing pieces ──
+  function popText(text, x, y, age, size, fill, stroke) {
+    if (age < 0) return;
+    const k = Math.min(1, age / 180);
+    const scale = k < 1 ? 0.4 + 0.9 * k : 1.3 - 0.3 * Math.min(1, (age - 180) / 160);
+    ctx.save();
+    ctx.translate(x, y - age * 0.02);
+    ctx.scale(scale, scale);
+    ctx.font = `bold ${size}px Georgia`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = size / 6; ctx.strokeStyle = stroke; ctx.lineJoin = 'round';
+    ctx.strokeText(text, 0, 0);
+    ctx.fillStyle = fill;
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+  }
+
+  function heroFrame(t) { return Math.floor(t * 8.6) % 6; }
+
+  // ── Scene A: the gates ──
+  function doorAngles(le) { return easeInOut(clamp01((le - 3000) / 1400)); }
+
+  function drawGateScene(le, t, crowOpts = { stone: 1 }) {
+    if (!gateCanvas) gateCanvas = buildGate();
+    ctx.drawImage(gateCanvas, 0, 0);
+
+    const open = doorAngles(le);
+    // Doorway interior: darkness, then warm light as doors open
+    ctx.save();
+    ctx.beginPath(); ctx.arc(DOOR.cx, DOOR.top, DOOR.r, Math.PI, 0); ctx.lineTo(DOOR.x1, DOOR.bottom); ctx.lineTo(DOOR.x0, DOOR.bottom); ctx.closePath();
+    ctx.clip();
+    ctx.fillStyle = '#05030a'; ctx.fillRect(DOOR.x0, DOOR.top - DOOR.r, DOOR.x1 - DOOR.x0, DOOR.bottom - DOOR.top + DOOR.r);
+    if (open > 0) {
+      drawGlow(DOOR.cx, DOOR.bottom - 30, 90, '251,191,36', 0.55 * open, 110);
+    }
+    // Hero and pet walking in (scene A end), clipped to the doorway
+    if (le > 4400) drawHeroEntering(le, t);
+    // Door leaves: each narrows from half the opening to 12% as it swings inward
+    const half = (DOOR.x1 - DOOR.x0) / 2;
+    const leafW = half * (1 - 0.88 * open);
+    for (const side of [-1, 1]) {
+      const hingeX = side < 0 ? DOOR.x0 : DOOR.x1;
+      const x0 = side < 0 ? hingeX : hingeX - leafW;
+      ctx.fillStyle = '#4a2a12'; ctx.fillRect(x0, DOOR.top - DOOR.r, leafW, DOOR.bottom - DOOR.top + DOOR.r);
+      ctx.fillStyle = '#3a200d';
+      for (let k = 1; k < 4; k++) ctx.fillRect(x0 + leafW * k / 4 - 1, DOOR.top - DOOR.r, 2, DOOR.bottom - DOOR.top + DOOR.r);
+      ctx.fillStyle = '#1c1917';
+      ctx.fillRect(x0, 300, leafW, 6); ctx.fillRect(x0, 360, leafW, 6);
+      if (open < 0.3) {
+        ctx.strokeStyle = '#78716c'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(DOOR.cx + side * 14, 335, 6, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    ctx.restore();
+    // Light spilling out onto the ground
+    if (open > 0) {
+      ctx.fillStyle = `rgba(251,191,36,${0.22 * open})`;
+      ctx.beginPath();
+      ctx.moveTo(DOOR.x0 + 6, DOOR.bottom); ctx.lineTo(DOOR.x1 - 6, DOOR.bottom);
+      ctx.lineTo(DOOR.cx + 140 * open + 50, NATIVE_H); ctx.lineTo(DOOR.cx - 140 * open - 50, NATIVE_H);
+      ctx.closePath(); ctx.fill();
+    }
+    if (le > 3000 && le < 4600) popText('*creeeak*', DOOR.cx + 120, 250, le - 3000, 22, '#fde68a', '#3b2a6b');
+
+    drawTorch(330, 300, 1.4, t, 1);
+    drawTorch(570, 300, 1.4, t, 2);
+
+    if (crowOpts !== null) drawCrow(CROW_POS.x, CROW_POS.y, CROW_POS.size, crowOpts);
+
+    // Hero walking up to the gate
+    if (le <= 4400) {
+      const k = clamp01(le / 2400);
+      const hx = lerp(-40, DOOR.cx - 10, 1 - Math.pow(1 - k, 2));
+      const moving = k < 1;
+      const scale = 1.6;
+      drawHeroAt(hx, FEET_Y - 26 * scale, scale, 0, activeChar, t, moving ? 'run' : 'idle', moving ? heroFrame(t) : 0);
+      if (selectedPet) drawPet(selectedPet, hx - 58, FEET_Y - 112 + Math.sin(t * 3) * 6, 56, t, true);
+    }
+    drawMist(t, 395, 0.18);
+  }
+
+  function drawHeroEntering(le, t) {
+    const k = clamp01((le - 4400) / 1600);
+    const scale = lerp(1.6, 1.0, k);
+    const feet = lerp(FEET_Y, DOOR.bottom - 40, k);
+    ctx.globalAlpha = 1 - k * 0.85;
+    drawHeroAt(DOOR.cx - 10, feet - 26 * scale, scale, 0, activeChar, t, 'run', heroFrame(t));
+    if (selectedPet) drawPet(selectedPet, DOOR.cx + 8 + 14 * scale, feet - 64 * scale + Math.sin(t * 3) * 4, 30 * scale, t, true);
+    ctx.globalAlpha = 1;
+  }
+
+  // ── Scene B: the crow awakens ──
+  function spawnChips() {
+    for (let i = 0; i < 28; i++) {
+      chips.push({ x: CROW_POS.x + (Math.random() - 0.4) * 36, y: CROW_POS.y + (Math.random() - 0.6) * 22,
+        vx: (Math.random() - 0.5) * 1.6, vy: -Math.random() * 1.2, r: 1 + Math.random() * 1.8, life: 1, dust: false });
+    }
+  }
+  function spawnDust() {
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * Math.PI * 2;
+      chips.push({ x: CROW_POS.x, y: CROW_POS.y, vx: Math.cos(a) * 1.4, vy: Math.sin(a) * 0.9 - 0.3, r: 3 + Math.random() * 4, life: 1, dust: true });
+    }
+  }
+  function updateDrawChips() {
+    for (let i = chips.length - 1; i >= 0; i--) {
+      const c = chips[i];
+      c.x += c.vx; c.y += c.vy;
+      if (c.dust) { c.vx *= 0.95; c.vy *= 0.95; c.life -= 0.02; c.r += 0.15; }
+      else { c.vy += 0.12; c.life -= 0.012; }
+      if (c.life <= 0 || c.y > NATIVE_H) { chips.splice(i, 1); continue; }
+      ctx.globalAlpha = c.life * (c.dust ? 0.4 : 1);
+      ctx.fillStyle = c.dust ? '#d6d3d1' : '#9ca3af';
+      if (c.dust) { ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.fill(); }
+      else ctx.fillRect(c.x - c.r, c.y - c.r, c.r * 2, c.r * 1.5);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawCrowScene(le, t) {
+    // Camera push-in on the crow
+    const zk = easeInOut(clamp01(le / 1300));
+    const zoom = lerp(1, 2.6, zk);
+    const fx = lerp(NATIVE_W / 2, CROW_POS.x, zk), fy = lerp(NATIVE_H / 2, CROW_POS.y + 20, zk);
+
+    const eyeGlow = le < 1300 ? 0 : le < 1700 ? Math.sin(((le - 1300) / 400) * Math.PI) * 1.4 : 0.6;
+    const stone = 1 - clamp01((le - 1700) / 1000);
+    const shakeK = clamp01((le - 2700) / 600);
+    const flyK = clamp01((le - 3600) / 900);
+    let wing = null;
+    if (le > 2700 && le < 3600) wing = 0.15 + Math.abs(Math.sin(shakeK * Math.PI * 4)) * 0.55;
+    if (flyK > 0) wing = Math.sin(t * 22) * 0.7;
+
+    if (le > 1700 && !chipsSpawned) { chipsSpawned = true; spawnChips(); }
+    if (le > 1700 && le < 2700 && Math.random() < 0.5) {
+      chips.push({ x: CROW_POS.x + lerp(-30, 34, 1 - stone) * 0.66, y: CROW_POS.y + (Math.random() - 0.5) * 20,
+        vx: (Math.random() - 0.5), vy: 0, r: 1 + Math.random(), life: 1, dust: false });
+    }
+    if (le > 2700 && !dustSpawned) { dustSpawned = true; spawnDust(); }
+
+    ctx.save();
+    ctx.translate(NATIVE_W / 2, NATIVE_H / 2);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-fx, -fy);
+    drawGateScene(6000, t, null);
+
+    const cx = CROW_POS.x + flyK * flyK * 260;
+    const cy = CROW_POS.y - flyK * 150 + (le > 2700 && le < 3600 ? Math.sin(le * 0.08) * 1.2 : 0);
+    drawCrow(cx, cy, CROW_POS.size, { stone, eyeGlow, wing, legs: flyK < 0.2 });
+    updateDrawChips();
+    ctx.restore();
+
+    if (le > 3300) popText('CAW!', NATIVE_W / 2 + 120, 140, le - 3300, 46, '#fde047', '#111118');
+  }
+
+  // ── Scene C: fly across Level 2 ──
+  function drawFlyScene(le, t, sc) {
+    const k = easeInOut(clamp01(le / sc.dur));
+    Camera.x = k * (worldW - Camera.W);
+    Camera.y = CFG.WORLD_H - Camera.H;
+    drawWorld2(performance.now());
+    for (let i = 0; i < 6; i++) {
+      const bx = ((i * 190 - le * (0.08 + i * 0.015)) % (NATIVE_W + 120) + NATIVE_W + 120) % (NATIVE_W + 120) - 60;
+      drawBat(bx, 90 + (i * 47) % 170 + Math.sin(t * 2 + i) * 14, 1 + (i % 3) * 0.3, t + i);
+    }
+    const crowX = le < 800 ? lerp(-60, 520, easeInOut(le / 800)) : le > sc.dur - 900 ? lerp(520, NATIVE_W + 80, easeInOut((le - sc.dur + 900) / 900)) : 520 + Math.sin(t * 0.8) * 40;
+    drawCrow(crowX, 160 + Math.sin(t * 2.4) * 16, 56, { wing: Math.sin(t * 20) * 0.75, legs: false });
+    drawMist(t, 380, 0.14);
+  }
+
+  // ── Scene D: Mallilycent's tower ──
+  const V = { x: 560, y: 430, size: 300 };
+  function drawTowerScene(le, t) {
+    if (!towerCanvas) towerCanvas = buildTower();
+    ctx.drawImage(towerCanvas, 0, 0);
+    drawTorch(320, 230, 1.3, t, 3);
+    drawTorch(860, 230, 1.3, t, 4);
+    for (const wx of [145, 755]) drawGlow(wx, 200, 90, '167,139,250', 0.12 + 0.04 * Math.sin(t * 2 + wx), 150);
+
+    const headTurn = easeInOut(clamp01((le - 2000) / 800));
+    const smile = 0.4 + 0.6 * headTurn;
+    drawVillain(V.x, V.y, V.size, t, { headTurn, smile });
+
+    const hand = villainHandPos(V.x, V.y, V.size);
+    const sway = Math.sin(t * 1.7) * 0.06;
+    drawBirdcage(hand.x, hand.y - 4, 1.2, t, sway);
+
+    // Crow swoops in and perches on the tip of her collar, at her right shoulder
+    const shoulder = { x: V.x + 18 * V.size / 100, y: V.y - 74 * V.size / 100 };
+    const lk = clamp01((le - 600) / 1600);
+    if (le > 600) {
+      const e = easeInOut(lk);
+      const cx = lerp(NATIVE_W + 60, shoulder.x, e);
+      const cy = lerp(60, shoulder.y, e) - Math.sin(e * Math.PI) * 40;
+      const wing = lk < 1 ? Math.sin(t * 20) * 0.7 : (le < 2500 ? Math.max(0, 0.6 - (le - 2200) / 500) : null);
+      drawCrow(cx, cy, 40, { facingRight: false, wing: wing || null, legs: lk > 0.7 });
+    }
+    if (le > 2400 && le < 3300) {
+      popText('caw', shoulder.x + 40, shoulder.y - 40, le - 2400, 18, '#e5e7eb', '#111118');
+      popText('caw', shoulder.x + 70, shoulder.y - 62, le - 2650, 18, '#e5e7eb', '#111118');
+    }
+
+    // Piper's speech bubble
+    if (le > 3400 && le < 7400) {
+      const age = le - 3400;
+      const pop = age < 220 ? 0.5 + 0.6 * (age / 220) : age < 340 ? 1.1 - 0.1 * ((age - 220) / 120) : 1;
+      const fade = le > 7000 ? 1 - (le - 7000) / 400 : 1;
+      const tail = { x: hand.x - 30, y: hand.y + 95 };
+      const bx = 110, by = 220, bw = 300, bh = 64;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(bx + bw / 2, by + bh / 2);
+      ctx.scale(pop, pop);
+      ctx.translate(-(bx + bw / 2), -(by + bh / 2));
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = '#1e1b4b'; ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(bx + bw - 70, by + bh - 2); ctx.lineTo(tail.x, tail.y); ctx.lineTo(bx + bw - 30, by + bh - 2);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.roundRect(bx, by, bw, bh, 22); ctx.fill(); ctx.stroke();
+      ctx.fillRect(bx + bw - 68, by + bh - 6, 36, 6);
+      ctx.fillStyle = '#1e1b4b';
+      ctx.font = 'bold 24px Georgia';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Please help save me!', bx + bw / 2, by + bh / 2 + 1);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.restore();
+    }
+    drawMist(t, 440, 0.1);
+  }
+
+  // ── Scene E: pan back to the start of Level 2 ──
+  function drawBackScene(le, t, sc) {
+    const k = easeInOut(clamp01(le / 3600));
+    Camera.x = (1 - k) * (worldW - Camera.W);
+    Camera.y = CFG.WORLD_H - Camera.H;
+    drawWorld2(performance.now());
+    if (pet) { pet.update(player); pet.draw(performance.now()); }
+    if (player) player.draw();
+  }
+
+  // ── Letterbox, caption, skip button, fades ──
+  function letterboxH(e) {
+    const tail = CUTSCENE_TOTAL - e;
+    return tail < 900 ? LETTERBOX_H * easeInOut(clamp01(tail / 900)) : LETTERBOX_H;
+  }
+
+  function drawOverlay(e, sc, le) {
+    const h = letterboxH(e);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, NATIVE_W, h);
+    ctx.fillRect(0, NATIVE_H - h, NATIVE_W, h);
+
+    if (sc.id === 'tower' && le > 800 && le < 3400) {
+      const a = Math.min(1, (le - 800) / 300, (3400 - le) / 300);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = 'bold 22px Georgia';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(`${VILLAIN_NAME} the Evil Witch`, NATIVE_W / 2, NATIVE_H - LETTERBOX_H / 2);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.globalAlpha = 1;
+    }
+
+    // Scene fades
+    let fa = 0, col = '0,0,0';
+    if (sc.fadeIn && le < sc.fadeIn) { fa = 1 - le / sc.fadeIn; col = sc.fadeInColor || col; }
+    if (sc.fadeOut && le > sc.dur - sc.fadeOut) fa = Math.max(fa, (le - (sc.dur - sc.fadeOut)) / sc.fadeOut);
+    if (fa > 0) { ctx.fillStyle = `rgba(${col},${fa})`; ctx.fillRect(0, 0, NATIVE_W, NATIVE_H); }
+
+    // Skip button
+    if (CUTSCENE_TOTAL - e > 900) {
+      const b = SKIP;
+      ctx.fillStyle = skipHover ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.18)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5;
+      ctx.roundRect(b.x, b.y, b.w, b.h, 15); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 15px Georgia';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Skip ▶', b.x + b.w / 2, b.y + b.h / 2 + 1);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    }
+  }
+
+  // ── Public API ──
+  function start() {
+    loadWorld(2);
+    player = new Player(160, CFG.GROUND_Y - 52, activeChar);
+    pet = selectedPet ? new Pet(selectedPet, player) : null;
+    chips.length = 0;
+    chipsSpawned = dustSpawned = false;
+    t0 = performance.now();
+    gameState = 'cutscene2';
+  }
+
+  function finish() {
+    if (gameState !== 'cutscene2') return;
+    chips.length = 0;
+    gameState = 'playing';
+    snapCamera();
+    hudFadeStart = performance.now();
+  }
+
+  function frame() {
+    const now = performance.now();
+    const e = now - t0;
+    if (e >= CUTSCENE_TOTAL) { finish(); drawWorld2(now); return; }
+    const t = now / 1000;
+    let sc = CUTSCENE_TIMELINE[0];
+    for (const s of CUTSCENE_TIMELINE) if (e >= s.start) sc = s;
+    const le = e - sc.start;
+    switch (sc.id) {
+      case 'gates': drawGateScene(le, t); break;
+      case 'crow':  drawCrowScene(le, t); break;
+      case 'fly':   drawFlyScene(le, t, sc); break;
+      case 'tower': drawTowerScene(le, t); break;
+      case 'back':  drawBackScene(le, t, sc); break;
+    }
+    drawOverlay(e, sc, le);
+  }
+
+  const inSkip = p => p.x >= SKIP.x - 8 && p.x <= SKIP.x + SKIP.w + 8 && p.y >= SKIP.y - 8 && p.y <= SKIP.y + SKIP.h + 8;
+  function onTap(e) {
+    if (gameState !== 'cutscene2') return;
+    if (inSkip(eventToCanvas(e))) { e.preventDefault(); finish(); }
+  }
+  canvas.addEventListener('click', onTap);
+  canvas.addEventListener('touchend', onTap, { passive: false });
+  canvas.addEventListener('mousemove', e => { skipHover = gameState === 'cutscene2' && inSkip(eventToCanvas(e)); });
+  window.addEventListener('keydown', e => {
+    if (gameState === 'cutscene2' && e.code === 'Escape') { e.preventDefault(); finish(); }
+  });
+
+  return { start, finish, frame };
 })();
 
 // ═══════════════════════════════════════════════════════════════
@@ -3564,17 +4628,33 @@ const Transitions = (() => {
 const platforms = buildSkyIslandWorld();
 const flowers   = buildGroundFlowers();
 const enemies   = buildEnemies();
-// 'select' | 'playing' | 'portal' | 'blackout' | 'petSelect' | 'beam' | 'level2'
+// 'select' | 'playing' | 'portal' | 'blackout' | 'petSelect' | 'beam' | 'cutscene2'
 let gameState = 'select';
 let activeChar = 'penelope';
 let player = null;
 let selectedPet = null;   // 'fox' | 'dog' | 'cat' once chosen
 let pet = null;
+let currentWorld = 1;     // 1 = Sky Islands, 2 = Dark Castle
+
+// Swap in a world's platforms and width, then reset enemies/projectiles for it
+function loadWorld(n) {
+  currentWorld = n;
+  worldW = n === 2 ? CFG.LEVEL2_WIDTH : CFG.WORLD_W;
+  platforms.length = 0;
+  platforms.push(...(n === 2 ? buildCastleWorld() : buildSkyIslandWorld()));
+  resetWorld();
+}
+
+// Where the hero (re)starts in the current world
+function spawnPlayer() {
+  player = new Player(160, currentWorld === 2 ? CFG.GROUND_Y - 52 : 490, activeChar);
+  pet = selectedPet ? new Pet(selectedPet, player) : null;
+}
 
 function snapCamera() {
   Camera.x = player.x + player.w / 2 - Camera.W / 2;
   Camera.y = player.y + player.h / 2 - Camera.H * 0.52;
-  Camera.x = Math.max(0, Math.min(Camera.x, CFG.WORLD_W - Camera.W));
+  Camera.x = Math.max(0, Math.min(Camera.x, worldW - Camera.W));
   Camera.y = Math.max(0, Math.min(Camera.y, CFG.WORLD_H - Camera.H));
 }
 
@@ -3584,9 +4664,11 @@ function resetWorld() {
   goopPatches.length = 0;
   poisonDusts.length = 0;
   enemies.length = 0;
-  enemies.push(...buildEnemies());
   flowers.length = 0;
-  flowers.push(...buildGroundFlowers());
+  if (currentWorld === 1) {          // World 2 placeholder has no enemies or flowers yet
+    enemies.push(...buildEnemies());
+    flowers.push(...buildGroundFlowers());
+  }
   _heartAnims.length = 0;
   _prevHearts = CFG.HEARTS_MAX;
   _gameOver = false;
@@ -3594,9 +4676,9 @@ function resetWorld() {
 
 function selectCharacter(ch) {
   activeChar = ch;
-  resetWorld();
-  player = new Player(160, 490, ch);
-  pet = selectedPet ? new Pet(selectedPet, player) : null;
+  loadWorld(1);
+  spawnPlayer();
+  hudFadeStart = -Infinity;
   gameState = 'playing';
   snapCamera();
 }
@@ -3651,7 +4733,7 @@ function gameLoop() {
     return;
   }
 
-  // Portal / blackout / pet select / beam / level 2: no gameplay, no HUD, no touch buttons
+  // Portal / blackout / pet select / beam / cutscene: no gameplay, no HUD, no touch buttons
   if (gameState !== 'playing') {
     drainInput();
     Transitions.frame();
@@ -3660,12 +4742,15 @@ function gameLoop() {
   }
 
   const now = performance.now();
+  const inCastle = currentWorld === 2;
 
   // ── Playing: Update ─────────────────────────────────────────
   if (!_gameOver) {
     player.update([...platforms, ...flowers]);
-    if (Portal.touches(player)) {
+    if (!inCastle && Portal.touches(player)) {
       Transitions.startPortal();
+    } else if (inCastle && CastleExit.touches(player)) {
+      Transitions.playAgain();
     } else {
       if (pet) pet.update(player);
       for (const f of flowers) f.update(player);
@@ -3688,11 +4773,16 @@ function gameLoop() {
     }
   }
   Input.clearFrame();
+  if (gameState !== 'playing') { requestAnimationFrame(gameLoop); return; }  // just left via the exit door
 
   // ── Playing: Draw ───────────────────────────────────────────
-  BG.draw();
-  for (const p of platforms) p.draw();
-  Portal.draw(now);
+  if (inCastle) {
+    drawWorld2(now);
+  } else {
+    BG.draw();
+    for (const p of platforms) p.draw();
+    Portal.draw(now);
+  }
   for (const f of flowers) f.draw();
   for (const e of enemies) e.draw();
   drawEnemyProjectiles();
@@ -3700,17 +4790,26 @@ function gameLoop() {
   for (const pr of projectiles) pr.draw();
   if (pet) pet.draw(now);
   player.draw();
+  // Hearts and touch buttons fade back in after the cutscene
+  const hudA = Math.min(1, (now - hudFadeStart) / 600);
+  ctx.globalAlpha = hudA;
   drawHUD(player);
+  ctx.globalAlpha = 1;
   if (_gameOver) drawGameOver();
-  TouchControls.draw();
+  TouchControls.draw(hudA);
 
   requestAnimationFrame(gameLoop);
 }
 
-// Testing shortcuts: ?portal=1 starts next to the portal, ?pet=1 opens pet select
+// Testing shortcuts: ?portal=1 starts next to the portal, ?pet=1 opens pet select,
+// ?cutscene=1 plays the World 2 story cutscene as Penelope with the Fire Fox
 (function applyTestParams() {
   const q = new URLSearchParams(location.search);
-  if (q.get('portal') === '1') {
+  if (q.get('cutscene') === '1') {
+    activeChar = 'penelope';
+    selectedPet = 'fox';
+    Cutscene.start();
+  } else if (q.get('portal') === '1') {
     selectCharacter('penelope');
     player.x = 4260;
     player.y = Portal.baseY - player.h;
