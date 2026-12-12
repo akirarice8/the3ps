@@ -87,6 +87,11 @@ Defeat Mallilycent. She drops the special prison key. Use the key to unlock Pipe
 - Single-page HTML5 Canvas and JavaScript (`index.html` only — no build step, no frameworks).
 - Must work on iPad with on-screen touch controls (D-pad left/right, JUMP, SHOOT, SWAP buttons).
   - Avoid creating gradients every frame. Use the cached glow sprites (`drawGlow`) and the pre-rendered backdrops instead.
-- Keyboard controls: **Up Arrow** = jump, **Spacebar** = shoot, **Tab** = swap character.
+- Keyboard controls: **Up Arrow** = jump, **Spacebar** = shoot, **Tab** = swap character, **M** = mute.
+- Sound effects are synthesized in code with the Web Audio API (`Sound` module, SOUND EFFECTS section). There are no audio files.
+  - Play one with `Sound.play('name')`.
+  - Audio unlocks on the first tap or key press, as iPad requires.
+  - A speaker button at the top left mutes and unmutes, and the setting is remembered.
+  - Cutscene sounds are timed in `CUTSCENE_SOUNDS`.
 - Deployed on Netlify at **https://the3ps.netlify.app/** (auto-deploys from the `main` branch on push).
 - **Always `git add`, commit with a clear message, and `git push origin main` at the end of every task.**

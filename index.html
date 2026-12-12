@@ -151,6 +151,144 @@ const Input = (() => {
 })();
 
 // ═══════════════════════════════════════════════════════════════
+//  SOUND EFFECTS
+//  All sounds are synthesized with the Web Audio API (no audio files).
+//  Browsers (especially iPad Safari) only allow audio after a user gesture,
+//  so the context is created/resumed on the first tap, click or key press.
+//  Sound.play('jump') etc.; Sound.toggleMute() / the M key / the 🔊 button.
+// ═══════════════════════════════════════════════════════════════
+const Sound = (() => {
+  let ac = null, master = null, noiseBuf = null;
+  // localStorage can throw (private browsing, file previews), so guard it
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  };
+  let muted = store.get('3ps_muted') === '1';
+  const lastPlayed = {};
+
+  function unlock() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      ac = new AC();
+      master = ac.createGain();
+      master.gain.value = muted ? 0 : 0.45;
+      master.connect(ac.destination);
+      noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ac.state === 'suspended') ac.resume();
+  }
+  for (const ev of ['touchstart', 'touchend', 'mousedown', 'keydown']) {
+    window.addEventListener(ev, unlock, { passive: true });
+  }
+
+  // Oscillator note with a pitch slide and a quick attack/decay envelope
+  function tone(type, f0, f1, dur, vol = 0.3, delay = 0) {
+    const t = ac.currentTime + delay;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  // Filtered noise burst (whoosh, puff, creak texture)
+  function noise(dur, vol, filterType, f0, f1 = f0, delay = 0, q = 1) {
+    const t = ac.currentTime + delay;
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = noiseBuf;
+    f.type = filterType; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.05, dur / 3));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
+  }
+
+  const notes = (seq, type = 'triangle', vol = 0.22) =>
+    seq.forEach(([f, d, at]) => tone(type, f, f, d, vol, at));
+
+  const SFX = {
+    jump:       () => tone('square', 330, 660, 0.14, 0.12),
+    doubleJump: () => { tone('square', 500, 1000, 0.12, 0.1); tone('triangle', 1200, 1800, 0.15, 0.08, 0.05); },
+    shootIce:   () => { tone('triangle', 1400, 700, 0.12, 0.18); noise(0.12, 0.08, 'highpass', 4000); },
+    shootVine:  () => { tone('sawtooth', 220, 440, 0.16, 0.08); noise(0.16, 0.1, 'bandpass', 900, 2500, 0, 3); },
+    enemyHit:   () => { tone('square', 300, 150, 0.1, 0.12); },
+    freeze:     () => notes([[1568, 0.12, 0], [2093, 0.18, 0.06]], 'sine', 0.12),
+    enemyDie:   () => { tone('square', 600, 80, 0.3, 0.12); noise(0.25, 0.12, 'lowpass', 2000, 200); },
+    hurt:       () => { tone('sawtooth', 400, 120, 0.3, 0.16); },
+    gameOver:   () => notes([[392, 0.25, 0], [330, 0.25, 0.25], [262, 0.25, 0.5], [196, 0.6, 0.75]], 'triangle', 0.22),
+    bounce:     () => tone('sine', 200, 900, 0.25, 0.25),
+    swap:       () => notes([[880, 0.08, 0], [1320, 0.12, 0.07]], 'sine', 0.15),
+    select:     () => notes([[523, 0.1, 0], [784, 0.16, 0.08]], 'triangle', 0.2),
+    portal:     () => { tone('sine', 150, 1200, 2.6, 0.18); tone('triangle', 300, 2400, 2.6, 0.07, 0.1); noise(2.6, 0.12, 'bandpass', 300, 3000, 0, 4); },
+    petChosen:  () => notes([[659, 0.12, 0], [784, 0.12, 0.1], [1047, 0.3, 0.2]], 'triangle', 0.22),
+    beam:       () => { notes([[523, 0.6, 0], [659, 0.6, 0.15], [784, 0.6, 0.3], [1047, 1.0, 0.45]], 'sine', 0.14); noise(1.4, 0.05, 'highpass', 6000); },
+    creak:      () => { for (let i = 0; i < 6; i++) tone('sawtooth', 90 + i * 9, 70 + i * 12, 0.22, 0.06, i * 0.2); noise(1.3, 0.05, 'bandpass', 500, 300, 0, 8); },
+    crack:      () => { for (let i = 0; i < 8; i++) noise(0.05, 0.18, 'highpass', 2500, 2500, i * 0.11 + Math.random() * 0.05); },
+    caw:        () => { tone('sawtooth', 700, 420, 0.22, 0.14); noise(0.22, 0.1, 'bandpass', 1200, 800, 0, 4); tone('sawtooth', 650, 380, 0.25, 0.12, 0.3); noise(0.25, 0.08, 'bandpass', 1100, 700, 0.3, 4); },
+    flap:       () => noise(0.12, 0.1, 'lowpass', 800, 300),
+    pop:        () => tone('sine', 600, 1200, 0.08, 0.15),
+    villain:    () => notes([[147, 0.5, 0], [139, 0.5, 0.4], [131, 0.8, 0.8]], 'sawtooth', 0.06),
+    door:       () => notes([[392, 0.12, 0], [523, 0.12, 0.1], [659, 0.25, 0.2]], 'triangle', 0.2),
+  };
+
+  function play(name) {
+    if (!ac || muted || ac.state !== 'running' || !SFX[name]) return;
+    const now = performance.now();
+    if (now - (lastPlayed[name] || 0) < 45) return;   // avoid stacking the same sound in one frame
+    lastPlayed[name] = now;
+    SFX[name]();
+  }
+
+  function toggleMute() {
+    muted = !muted;
+    store.set('3ps_muted', muted ? '1' : '0');
+    if (master) master.gain.setTargetAtTime(muted ? 0 : 0.45, ac.currentTime, 0.02);
+  }
+
+  // Small speaker button, top-left under the HUD name label
+  const BTN = { x: 12, y: 46, w: 34, h: 34 };
+  function drawButton() {
+    const b = BTN;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.roundRect(b.x, b.y, b.w, b.h, 9); ctx.fill();
+    ctx.fillStyle = '#fff';
+    const cx = b.x + 10, cy = b.y + b.h / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 4, cy - 4); ctx.lineTo(cx, cy - 4); ctx.lineTo(cx + 6, cy - 9);
+    ctx.lineTo(cx + 6, cy + 9); ctx.lineTo(cx, cy + 4); ctx.lineTo(cx - 4, cy + 4);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (muted) {
+      ctx.moveTo(cx + 10, cy - 5); ctx.lineTo(cx + 18, cy + 5);
+      ctx.moveTo(cx + 18, cy - 5); ctx.lineTo(cx + 10, cy + 5);
+    } else {
+      ctx.arc(cx + 7, cy, 6, -0.8, 0.8);
+      ctx.moveTo(cx + 7 + 11 * Math.cos(-0.8), cy + 11 * Math.sin(-0.8));
+      ctx.arc(cx + 7, cy, 11, -0.8, 0.8);
+    }
+    ctx.stroke();
+  }
+  function hitButton(p) {
+    return p.x >= BTN.x - 6 && p.x <= BTN.x + BTN.w + 6 && p.y >= BTN.y - 6 && p.y <= BTN.y + BTN.h + 6;
+  }
+  window.addEventListener('keydown', e => { if (e.code === 'KeyM') toggleMute(); });
+
+  return { play, toggleMute, drawButton, hitButton, unlock, get muted() { return muted; } };
+})();
+
+// ═══════════════════════════════════════════════════════════════
 //  TOUCH CONTROLS
 //  Bottom-left : [◀] [▶]
 //  Bottom-center: [SWAP]  (character switch)
@@ -998,6 +1136,7 @@ class Projectile {
 function shootAction(player) {
   const type = player.character === 'penelope' ? 'ice' : 'vine';
   if (player.character === 'penelope') player.shootTimer = 15;
+  Sound.play(type === 'ice' ? 'shootIce' : 'shootVine');
   const ox = player.x + (player.facingRight ? player.w + 4 : -4);
   // Penelope's arrow launches from shoulder height (raised bow); others from mid-body
   const oy = player.y + (player.character === 'penelope' ? player.h * 0.30 : player.h * 0.42);
@@ -1321,12 +1460,14 @@ class Player {
         this.vy = jumpForce;
         this.onGround = false;
         this.airJumps = 0;
+        Sound.play('jump');
         Particles.spawn(this.x + this.w / 2, this.y + this.h, {
           count: 10, color: this._accentColor(), star: true, size: 5, rise: 4,
         });
       } else if (this.airJumps < 1) {
         this.vy = CFG.DOUBLE_JUMP_FORCE;
         this.airJumps = 1;
+        Sound.play('doubleJump');
         // Ring of star sparkles for double jump
         for (let i = 0; i < 8; i++) {
           const ang = (Math.PI * 2 * i / 8);
@@ -1673,6 +1814,7 @@ class BounceFlower {
       player.vy = CFG.BOUNCE_FORCE;
       player.onGround = false;
       this.squash = 1;
+      Sound.play('bounce');
       // Spawn sparkles
       for (let i = 0; i < 8; i++) {
         const ang = (Math.PI * 2 * i / 8) - Math.PI / 2;
@@ -1898,7 +2040,9 @@ class Enemy {
     if (type === 'ice') {
       this.frozenTimer = 120; // 2 seconds
     }
+    if (this.hp > 0) Sound.play(type === 'ice' ? 'freeze' : 'enemyHit');
     if (this.hp <= 0) {
+      Sound.play('enemyDie');
       this.alive = false;
       this.deathAnim = 40;
       Particles.spawn(this.x + this.w/2, this.y + this.h/2, {
@@ -1913,6 +2057,7 @@ class Enemy {
       this.poisonTimer--;
       if (this.poisonTimer === 0) this.hp = Math.max(0, this.hp - 1);
       if (this.hp <= 0 && this.alive) {
+        Sound.play('enemyDie');
         this.alive = false; this.deathAnim = 40;
         Particles.spawn(this.x + this.w/2, this.y + this.h/2, {
           count: 12, color: '#4ade80', star: true, size: 5, rise: 4, decay: 0.035,
@@ -2612,9 +2757,10 @@ function checkHeartChange(player) {
     for (let i = _prevHearts - 1; i >= player.hearts; i--) {
       triggerHeartLoss(i);
     }
+    if (player.hearts > 0) Sound.play('hurt');
   }
   _prevHearts = player.hearts;
-  if (player.hearts <= 0 && !_gameOver) _gameOver = true;
+  if (player.hearts <= 0 && !_gameOver) { _gameOver = true; Sound.play('gameOver'); }
 }
 
 function drawGameOver() {
@@ -2703,7 +2849,7 @@ const SelectScreen = (() => {
     const px = rawX / _cssScale, py = rawY / _cssScale;
     const ch = hitTest(px, py);
     if (e.type === 'mousemove' || e.type === 'touchmove') { hovered = ch; return; }
-    if (ch) selectCharacter(ch);
+    if (ch) { Sound.unlock(); Sound.play('select'); selectCharacter(ch); }
   }
 
   canvas.addEventListener('click',     onPointer);
@@ -3347,6 +3493,7 @@ const Transitions = (() => {
   function elapsed() { return performance.now() - t0; }
 
   function startPortal() {
+    Sound.play('portal');
     heroStart = Camera.toScreen(player.x + player.w / 2, player.y + player.h / 2);
     petStart  = pet ? Camera.toScreen(pet.x, pet.y) : null;
     projectiles.length = 0;
@@ -3359,6 +3506,8 @@ const Transitions = (() => {
   function choosePet(id) {
     selectedPet = id;
     sparks.length = 0;
+    Sound.play('petChosen');
+    setTimeout(() => Sound.play('beam'), 250);
     setState('beam');
   }
 
@@ -4137,6 +4286,15 @@ const CUTSCENE_TIMELINE = (() => {
   return scenes;
 })();
 const CUTSCENE_TOTAL = CUTSCENE_TIMELINE.reduce((a, sc) => a + sc.dur, 0);
+// Sound cues: [scene id, ms into that scene, sound name]
+const CUTSCENE_SOUNDS = [
+  ['gates', 3000, 'creak'],
+  ['crow', 1300, 'pop'], ['crow', 1700, 'crack'], ['crow', 2750, 'flap'], ['crow', 3050, 'flap'],
+  ['crow', 3300, 'caw'], ['crow', 3650, 'flap'], ['crow', 3950, 'flap'], ['crow', 4250, 'flap'],
+  ['fly', 300, 'flap'], ['fly', 3500, 'flap'], ['fly', 6300, 'flap'],
+  ['tower', 700, 'flap'], ['tower', 1100, 'villain'], ['tower', 1500, 'flap'],
+  ['tower', 2400, 'caw'], ['tower', 3400, 'pop'],
+].map(([id, at, name]) => ({ at: CUTSCENE_TIMELINE.find(s => s.id === id).start + at, name }));
 const LETTERBOX_H = 52;
 
 let hudFadeStart = -Infinity;   // when the HUD and touch buttons start fading back in
@@ -4147,6 +4305,7 @@ const Cutscene = (() => {
   const SKIP = { x: NATIVE_W - 100, y: 12, w: 86, h: 30 };
   const chips = [];             // falling stone flakes / dust puffs in scene B
   let chipsSpawned = false, dustSpawned = false;
+  let nextCue = 0;              // index into CUTSCENE_SOUNDS
   let gateCanvas = null, towerCanvas = null;
 
   // Gate layout (screen space, scene A/B)
@@ -4577,6 +4736,7 @@ const Cutscene = (() => {
     pet = selectedPet ? new Pet(selectedPet, player) : null;
     chips.length = 0;
     chipsSpawned = dustSpawned = false;
+    nextCue = 0;
     t0 = performance.now();
     gameState = 'cutscene2';
   }
@@ -4593,6 +4753,10 @@ const Cutscene = (() => {
     const now = performance.now();
     const e = now - t0;
     if (e >= CUTSCENE_TOTAL) { finish(); drawWorld2(now); return; }
+    while (nextCue < CUTSCENE_SOUNDS.length && e >= CUTSCENE_SOUNDS[nextCue].at) {
+      if (e - CUTSCENE_SOUNDS[nextCue].at < 500) Sound.play(CUTSCENE_SOUNDS[nextCue].name);  // skip stale cues
+      nextCue++;
+    }
     const t = now / 1000;
     let sc = CUTSCENE_TIMELINE[0];
     for (const s of CUTSCENE_TIMELINE) if (e >= s.start) sc = s;
@@ -4702,6 +4866,7 @@ function drawWorldFrozen(now) {
 
 function switchCharacter() {
   activeChar = activeChar === 'penelope' ? 'parker' : 'penelope';
+  Sound.play('swap');
   const np = new Player(player.x, player.y, activeChar);
   np.vx = player.vx; np.vy = -4;
   np.hearts     = player.hearts;
@@ -4720,6 +4885,15 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Tab') { e.preventDefault(); if (gameState === 'playing') switchCharacter(); }
   if (_gameOver && gameState === 'playing') resetGame();
 });
+// Mute button (select screen and gameplay). Capture phase so it wins over other tap handlers.
+function onMuteTap(e) {
+  if ((gameState === 'playing' || gameState === 'select') && Sound.hitButton(eventToCanvas(e))) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.type === 'touchend' || e.type === 'click') Sound.toggleMute();
+  }
+}
+canvas.addEventListener('click', onMuteTap, true);
+canvas.addEventListener('touchend', onMuteTap, { capture: true, passive: false });
 canvas.addEventListener('click', e => { if (_gameOver && gameState === 'playing') resetGame(); });
 canvas.addEventListener('touchend', e => { if (_gameOver && gameState === 'playing') { e.preventDefault(); resetGame(); } }, { passive: false });
 
@@ -4728,6 +4902,7 @@ function gameLoop() {
 
   if (gameState === 'select') {
     SelectScreen.draw();
+    Sound.drawButton();
     drainInput();
     requestAnimationFrame(gameLoop);
     return;
@@ -4750,6 +4925,7 @@ function gameLoop() {
     if (!inCastle && Portal.touches(player)) {
       Transitions.startPortal();
     } else if (inCastle && CastleExit.touches(player)) {
+      Sound.play('door');
       Transitions.playAgain();
     } else {
       if (pet) pet.update(player);
@@ -4797,6 +4973,9 @@ function gameLoop() {
   ctx.globalAlpha = 1;
   if (_gameOver) drawGameOver();
   TouchControls.draw(hudA);
+  ctx.globalAlpha = hudA;
+  Sound.drawButton();
+  ctx.globalAlpha = 1;
 
   requestAnimationFrame(gameLoop);
 }
