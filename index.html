@@ -2639,8 +2639,9 @@ const SelectScreen = (() => {
 
   function panelRect(char) {
     const gap = NATIVE_W * 0.08;
-    const pw  = NATIVE_W * 0.36, ph = NATIVE_H * 0.82;
-    const py  = NATIVE_H * 0.09;
+    // Panels start below the title + subtitle (baselines y=52 and y=74)
+    const py  = 90;
+    const pw  = NATIVE_W * 0.36, ph = NATIVE_H - py - 14;
     if (char === 'penelope') return { x: NATIVE_W * 0.5 - gap * 0.5 - pw, y: py, w: pw, h: ph };
     else                     return { x: NATIVE_W * 0.5 + gap * 0.5,      y: py, w: pw, h: ph };
   }
@@ -2730,7 +2731,7 @@ const SelectScreen = (() => {
 
       // Character preview — centered in panel, slightly above center
       const pcx = r.x + r.w / 2;
-      const pcy = r.y + r.h * 0.44;
+      const pcy = r.y + r.h * 0.40;
       const bob = Math.sin(t * 0.05 + (isPen ? 0 : 1)) * 4;
       ctx.save();
       ctx.translate(pcx, pcy + bob);
@@ -2743,21 +2744,21 @@ const SelectScreen = (() => {
       ctx.font = 'bold 20px Georgia';
       ctx.fillStyle = isPen ? '#bae6fd' : '#e9d5ff';
       ctx.shadowColor = isPen ? '#0ea5e9' : '#9333ea'; ctx.shadowBlur = 8;
-      ctx.fillText(isPen ? 'PENELOPE' : 'PARKER', r.x + r.w / 2, r.y + r.h * 0.74);
+      ctx.fillText(isPen ? 'PENELOPE' : 'PARKER', r.x + r.w / 2, r.y + r.h * 0.68);
       ctx.shadowBlur = 0;
 
       // Class
       ctx.font = 'italic 13px Georgia';
       ctx.fillStyle = isPen ? '#7dd3fc' : '#c4b5fd';
-      ctx.fillText(isPen ? 'Magic Elf Archer' : 'Fairy Spellcaster', r.x + r.w / 2, r.y + r.h * 0.81);
+      ctx.fillText(isPen ? 'Magic Elf Archer' : 'Fairy Spellcaster', r.x + r.w / 2, r.y + r.h * 0.75);
 
       // Ability
       ctx.font = '11px Georgia';
       ctx.fillStyle = isPen ? '#bae6fd' : '#ddd6fe';
-      ctx.fillText(isPen ? '❄ Ice / Freeze Arrows' : '🌿 Poison Vine Shots', r.x + r.w / 2, r.y + r.h * 0.88);
+      ctx.fillText(isPen ? '❄ Ice / Freeze Arrows' : '🌿 Poison Vine Shots', r.x + r.w / 2, r.y + r.h * 0.82);
 
       // CHOOSE button
-      const bh = 34, bw2 = r.w * 0.6, bx = r.x + (r.w - bw2) / 2, by = r.y + r.h * 0.915;
+      const bh = 34, bw2 = r.w * 0.6, bx = r.x + (r.w - bw2) / 2, by = r.y + r.h - bh - 12;
       const btnG = ctx.createLinearGradient(bx, by, bx, by + bh);
       if (isPen) { btnG.addColorStop(0, isHov ? '#0ea5e9' : '#0284c7'); btnG.addColorStop(1, isHov ? '#0369a1' : '#01579b'); }
       else       { btnG.addColorStop(0, isHov ? '#9333ea' : '#7c3aed'); btnG.addColorStop(1, isHov ? '#6b21a8' : '#4c1d95'); }
