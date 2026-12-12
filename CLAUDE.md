@@ -59,7 +59,7 @@ Title → intro → character select → Level 1 → portal → pet select → L
    - The background is a sky-to-pink scene with a rainbow, drifting clouds and floating islands.
    - The three sisters stand on a grassy floating island and idle with breathing and hops: Penelope on the left, Piper floating and bobbing in the middle, Parker on the right.
    - **Start Game** (tap, click, Enter or Space) plays a chime and starts the intro. The button has a gradient, a gold border, a pulsing glow and a press-down effect.
-   - The tagline reads "A game by Penelope and Parker", and the mute button sits in the top-left corner.
+   - The tagline reads "A game developed by Penelope, Parker, and Piper", and the mute button sits in the top-left corner.
    - A soft music-box melody loops once audio is unlocked by the first tap or key press, and fades out when Start is pressed.
    - `TitleScreen.start()` clears leftover state: the player, pet, projectiles, pop-ups and music.
 2. **Intro cutscene** (`'intro'`). The code is in the INTRO CUTSCENE, PICNIC SCENE and LETTER SCENE sections, with a data-driven `INTRO_TIMELINE` and sound cues in `INTRO_SOUNDS`.
