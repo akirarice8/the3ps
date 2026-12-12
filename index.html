@@ -2473,10 +2473,11 @@ function buildEnemies() {
     new PoisonButterfly(3700, 420, 280),
 
     new HauntedTree(3200, gnd.y - 80),
-    new HauntedTree(3900, gnd.y - 80),
-    new Robot(4000, gnd.y - 46, { x: 3720, y: gnd.y, w: 400 }),
+    // Kept > 400px (their throw range) from the ground portal at x=4450
+    new HauntedTree(3700, gnd.y - 80),
+    new Robot(3800, gnd.y - 46, { x: 3600, y: gnd.y, w: 350 }),
 
-    // Final island (p5) holds the portal at x=4450 — keep 4150..4750 enemy-free
+    // Portal stands on the ground at x=4450 — keep 4150..4750 enemy-free
   ];
 }
 
@@ -2788,10 +2789,10 @@ const SelectScreen = (() => {
 })();
 
 // ═══════════════════════════════════════════════════════════════
-//  PORTAL  (end of World 1, standing on the final island)
+//  PORTAL  (end of World 1, standing on the ground floor)
 // ═══════════════════════════════════════════════════════════════
 const Portal = {
-  x: 4450, baseY: 360, w: 90, h: 140,
+  x: 4450, baseY: CFG.GROUND_Y, w: 90, h: 140,
   get cy() { return this.baseY - this.h / 2; },
 
   touches(p) {

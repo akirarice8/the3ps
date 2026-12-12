@@ -28,7 +28,7 @@ Each pet is a reusable draw function: `drawFireFox / drawIceDog / drawLightningC
 
 ## Game Flow
 1. **Character select** (`'select'`): choose Penelope or Parker.
-2. **World 1: Sky Islands** (`'playing'`): reach the glowing portal on the final island (x ≈ 4450). No enemies within 300px of it.
+2. **World 1: Sky Islands** (`'playing'`): reach the glowing portal standing on the ground floor at the end of the level (x ≈ 4450). No enemies within 300px of it.
 3. **Portal transition** (`'portal'`, ~3 s): input, enemies and damage stop and the HUD and touch buttons hide. A purple and blue whirl grows from the portal, the hero spirals in and shrinks away, then the screen fades to black.
 4. **Blackout** (`'blackout'`): 2 seconds of black.
 5. **Pet select** (`'petSelect'`): "Choose Your Companion" with three themed panels (tap or click; keys 1–3 also work). Sets `selectedPet`.
@@ -36,7 +36,7 @@ Each pet is a reusable draw function: `drawFireFox / drawIceDog / drawLightningC
 7. **Level 2 placeholder** (`'level2'`): "The Dark Castle - Coming Soon!" with the hero and pet. "Play World 1 Again" goes back to character select, and the chosen pet then follows the hero through World 1.
 
 ### Testing shortcuts
-- `?portal=1`: start as Penelope on the final island next to the portal.
+- `?portal=1`: start as Penelope on the ground next to the portal.
 - `?pet=1`: jump straight to pet select as Penelope.
 
 ## Enemies
