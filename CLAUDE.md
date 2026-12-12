@@ -47,6 +47,7 @@ The three sisters, Penelope, Parker and Piper, are having a picnic on a sunny hi
 
 > Penelope and Parker -
 > You must go rescue Piper the Fairy from Mallilycent the Witch! Restore her magic powers and rid the enchanted forests of the witch's evil minions! Please save our kingdom!
+> - from the King
 
 ## Game Flow
 1. **Character select** (`'select'`): choose Penelope or Parker. Picking a character starts the intro.

@@ -6513,12 +6513,13 @@ const LetterScene = (() => {
     return {
       greeting: 'Penelope and Parker -',
       body: `You must go rescue Piper the Fairy from ${VILLAIN_NAME} the Witch! Restore her magic powers and rid the enchanted forests of the witch's evil minions! Please save our kingdom!`,
+      signature: '- from the King',
     };
   }
 
   // Wrap the text to the letter, shrinking the font until it fits (computed once)
   function computeLayout() {
-    const { greeting, body } = letterText();
+    const { greeting, body, signature } = letterText();
     const maxW = RECT.w - 110, maxH = RECT.h - 150;
     for (let size = 28; size >= 14; size--) {
       ctx.font = `italic ${size}px Georgia`;
@@ -6530,9 +6531,10 @@ const LetterScene = (() => {
         else cur.push(w);
       }
       if (cur.length) lines.push(cur);
+      lines.push(signature.split(' '));                     // right-aligned sign-off, last line
       const lineH = size * 1.45;
-      const h = lines.length * lineH + lineH * 0.5;        // + gap after the greeting
-      if (h <= maxH) return { size, lineH, lines, total: lines.reduce((a, l) => a + l.length, 0) };
+      const h = lines.length * lineH + lineH * 0.9;        // + gaps after the greeting and before the sign-off
+      if (h <= maxH) return { size, lineH, lines, sigIndex: lines.length - 1, total: lines.reduce((a, l) => a + l.length, 0) };
     }
     return null;
   }
@@ -6618,8 +6620,12 @@ const LetterScene = (() => {
     let n = 0;
     let y = RECT.y + 52;
     layout.lines.forEach((words, li) => {
-      ctx.font = li === 0 ? `bold italic ${layout.size}px Georgia` : `italic ${layout.size}px Georgia`;
+      ctx.font = li === 0 || li === layout.sigIndex ? `bold italic ${layout.size}px Georgia` : `italic ${layout.size}px Georgia`;
       let x = RECT.x + 55;
+      if (li === layout.sigIndex) {                          // sign-off sits at the right, after a small gap
+        y += layout.lineH * 0.4;
+        x = RECT.x + RECT.w - 55 - ctx.measureText(words.join(' ')).width;
+      }
       for (const w of words) {
         if (n >= shown) break;
         ctx.fillText(w, x, y);
