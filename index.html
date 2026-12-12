@@ -242,6 +242,9 @@ const Sound = (() => {
     flap:       () => noise(0.12, 0.1, 'lowpass', 800, 300),
     pop:        () => tone('sine', 600, 1200, 0.08, 0.15),
     villain:    () => notes([[147, 0.5, 0], [139, 0.5, 0.4], [131, 0.8, 0.8]], 'sawtooth', 0.06),
+    petFire:    () => { noise(0.22, 0.14, 'bandpass', 600, 1800, 0, 2); tone('sawtooth', 180, 90, 0.2, 0.06); },
+    petShard:   () => notes([[2093, 0.08, 0], [2637, 0.12, 0.04]], 'sine', 0.1),
+    petBolt:    () => { noise(0.15, 0.16, 'highpass', 3000); tone('square', 1800, 200, 0.12, 0.07); },
     door:       () => notes([[392, 0.12, 0], [523, 0.12, 0.1], [659, 0.25, 0.2]], 'triangle', 0.2),
   };
 
@@ -1049,11 +1052,13 @@ const projectiles = [];
 class Projectile {
   constructor(x, y, vx, type) {
     this.x = x; this.y = y; this.vx = vx; this.vy = 0;
-    this.type = type; // 'ice' | 'vine'
+    // Hero: 'ice' | 'vine'.  Pet: 'fire' (fox) | 'shard' (dog, freezes like ice) | 'bolt' (cat)
+    this.type = type;
     this.active = true;
     this.age = 0;
-    this.w = type === 'ice' ? 30 : 24;
-    this.h = type === 'ice' ? 9  : 13;
+    const size = { ice: [30, 9], vine: [24, 13], fire: [20, 14], shard: [22, 10], bolt: [26, 14] }[type];
+    this.w = size[0];
+    this.h = size[1];
   }
 
   update() {
@@ -1072,7 +1077,57 @@ class Projectile {
   }
 
   _draw(sx, sy) {
-    this.type === 'ice' ? this._drawIce(sx, sy) : this._drawVine(sx, sy);
+    switch (this.type) {
+      case 'ice':   this._drawIce(sx, sy); break;
+      case 'vine':  this._drawVine(sx, sy); break;
+      case 'fire':  this._drawFire(sx, sy); break;
+      case 'shard': this._drawShard(sx, sy); break;
+      case 'bolt':  this._drawBolt(sx, sy); break;
+    }
+  }
+
+  // Pet projectiles (drawn facing right; draw() mirrors them for leftward shots)
+  _drawFire(sx, sy) {
+    const { w, age } = this;
+    for (let i = 0; i < 4; i++) {           // trailing embers
+      ctx.globalAlpha = 0.5 - i * 0.1;
+      ctx.fillStyle = i % 2 ? '#fb923c' : '#facc15';
+      ctx.beginPath(); ctx.arc(sx + w * 0.4 - i * 7, sy + Math.sin(age * 0.5 + i) * 2.5, 5 - i, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    drawGlow(sx + w * 0.6, sy, 16, '251,146,60', 0.7);
+    _flame(sx + w * 0.6, sy + 4, 7, age / 20);
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath(); ctx.arc(sx + w * 0.65, sy, 3, 0, Math.PI * 2); ctx.fill();
+  }
+
+  _drawShard(sx, sy) {
+    const { w, h, age } = this;
+    drawGlow(sx + w * 0.5, sy, 14, '125,211,252', 0.5);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.moveTo(sx + w, sy); ctx.lineTo(sx + w * 0.45, sy - h / 2); ctx.lineTo(sx, sy); ctx.lineTo(sx + w * 0.45, sy + h / 2);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(sx + w, sy); ctx.lineTo(sx + w * 0.45, sy - h / 2); ctx.lineTo(sx + w * 0.5, sy); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath(); ctx.arc(sx - 4 - (age % 6), sy + Math.sin(age * 0.4) * 3, 1.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  _drawBolt(sx, sy) {
+    const { w, h, age } = this;
+    drawGlow(sx + w * 0.5, sy, 18, '250,204,21', 0.6);
+    const jit = (age % 4 < 2) ? 1 : -1;     // flickers between two zigzags
+    ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 4; ctx.lineJoin = 'miter'; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - jit * 2);
+    ctx.lineTo(sx + w * 0.35, sy - h * 0.4 * jit);
+    ctx.lineTo(sx + w * 0.5, sy + h * 0.3 * jit);
+    ctx.lineTo(sx + w * 0.75, sy - h * 0.25 * jit);
+    ctx.lineTo(sx + w, sy);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
+    ctx.stroke();
   }
 
   _drawIce(sx, sy) {
@@ -1150,6 +1205,7 @@ function shootAction(player) {
     color: type === 'ice' ? '#bae6fd' : '#4ade80',
     size: 3, spread: 2, rise: 1, decay: 0.07,
   });
+  if (pet) pet.shoot(player);   // the companion fires its element alongside the hero
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -2040,10 +2096,11 @@ class Enemy {
     if (type === 'vine' && this.poisonTimer === 0) {
       this.poisonTimer = 60;
     }
-    if (type === 'ice') {
+    const freezes = type === 'ice' || type === 'shard';   // Ice Dog shards freeze like ice arrows
+    if (freezes) {
       this.frozenTimer = 120; // 2 seconds
     }
-    if (this.hp > 0) Sound.play(type === 'ice' ? 'freeze' : 'enemyHit');
+    if (this.hp > 0) Sound.play(freezes ? 'freeze' : 'enemyHit');
     if (this.hp <= 0) {
       Sound.play('enemyDie');
       this.alive = false;
@@ -2852,7 +2909,7 @@ function checkPlayerProjectilesVsEnemies(enemies) {
       if (pr.x < e.x+e.w && pr.x+pr.w > e.x && pr.y < e.y+e.h && pr.y+pr.h > e.y) {
         e.takeDamage(1, pr.type);
         Particles.spawn(pr.x, pr.y, {
-          count: 6, color: pr.type === 'ice' ? '#bae6fd' : '#4ade80',
+          count: 6, color: { ice: '#bae6fd', vine: '#4ade80', fire: '#fb923c', shard: '#e0f2fe', bolt: '#fde047' }[pr.type],
           size: 4, spread: 3, rise: 2, decay: 0.07,
         });
         pr.active = false;
@@ -3621,12 +3678,29 @@ class Pet {
     this.y += (ty - this.y) * 0.08;
   }
 
+  // Fires the pet's element in the hero's facing direction. Pet shots are full
+  // player projectiles: same 1 damage, and they hit every enemy type.
+  shoot(player) {
+    const kind = PET_SHOT[this.type];
+    const dir = player.facingRight ? 1 : -1;
+    const ox = this.x + dir * 14, oy = this.y + 4;
+    projectiles.push(new Projectile(ox, oy, dir * 10, kind.type));
+    Particles.spawn(ox, oy, { count: 4, color: kind.color, size: 3, spread: 2, rise: 1, decay: 0.07 });
+    setTimeout(() => Sound.play(kind.sound), 60);   // just after the hero's shot sound
+  }
+
   draw(now) {
     const t = now / 1000;
     const s = Camera.toScreen(this.x, this.y + Math.sin(t * 3) * 4);
     drawPet(this.type, s.x, s.y, 36, t, this.facingRight);
   }
 }
+
+const PET_SHOT = {
+  fox: { type: 'fire',  color: '#fb923c', sound: 'petFire' },
+  dog: { type: 'shard', color: '#bae6fd', sound: 'petShard' },
+  cat: { type: 'bolt',  color: '#fde047', sound: 'petBolt' },
+};
 
 // ═══════════════════════════════════════════════════════════════
 //  PET SELECT
@@ -4006,6 +4080,29 @@ function buildCastleWorld() {
     new Platform(2720, 720, 200, 30, 'stone'),
     new Platform(3100, 650, 180, 30, 'stone'),
     new Platform(3440, 730, 200, 30, 'stone'),
+  ];
+}
+
+// Level 2 enemies. Start (x < 500) and the exit door (x ≈ 3860) are kept clear.
+// Bats hang from the undersides of the stone platforms (platform y + 30).
+function buildCastleEnemies() {
+  const G = CFG.GROUND_Y;
+  const plat = (x, y, w) => ({ x, y, w });
+  return [
+    new Robot(700, G - 46, plat(600, G, 400)),
+    makeBat({ x: 940, y: 730 }),
+    new WebSpider(1250, 760 - 32, plat(1220, 760, 200)),
+    new Ghost(1450, 620),
+    makeBat({ x: 1680, y: 710 }),
+    new Robot(1990, 740 - 46, plat(1960, 740, 220)),
+    new HauntedTree(2200, G - 80),
+    makeBat({ x: 2440, y: 690 }),
+    new Ghost(2600, 600),
+    new WebSpider(2750, 720 - 32, plat(2720, 720, 200)),
+    new Robot(3000, G - 46, plat(2850, G, 350)),
+    makeBat({ x: 3190, y: 680 }),
+    new Ghost(3300, 610),
+    makeBat({ x: 3540, y: 760 }),
   ];
 }
 
@@ -5085,10 +5182,12 @@ function resetWorld() {
   poisonDusts.length = 0;
   enemies.length = 0;
   flowers.length = 0;
-  if (currentWorld === 1) {          // World 2 placeholder has no enemies or flowers yet
+  if (currentWorld === 1) {
     enemies.push(...buildEnemies());
     if (testBats) enemies.push(...buildTestBats());
     flowers.push(...buildGroundFlowers());
+  } else {
+    enemies.push(...buildCastleEnemies());
   }
   _heartAnims.length = 0;
   _prevHearts = CFG.HEARTS_MAX;

@@ -14,7 +14,8 @@ A Mario-style 2D side-scrolling platformer built in HTML5 Canvas and JavaScript.
 ## Worlds
 1. **Floating Sky Islands**: bright sky islands with clouds, flowers, and mushrooms. The opening world.
 2. **Mallilycent's Dark Castle**: dark dungeons, secret passages, and haunted corridors. The final world, where Piper is held.
-   - It is a placeholder for now: a dark stone floor, stone platforms, a castle backdrop, and no enemies.
+   - It is a placeholder layout for now: a dark stone floor, stone platforms and a castle backdrop.
+   - Enemies are placed in `buildCastleEnemies()`: 3 robots, 2 web spiders, 3 ghosts, 1 haunted tree, and 5 bats hanging under the stone platforms. The start and the exit door are kept clear.
    - The width is `CFG.LEVEL2_WIDTH = 4000`.
    - A door at the end (x ≈ 3860) says "More castle coming soon!" and returns to character select.
 
@@ -27,7 +28,11 @@ A Mario-style 2D side-scrolling platformer built in HTML5 Canvas and JavaScript.
 - **Weapon:** Magic wand that shoots poison vines with thorns.
 
 ## Pet Companions
-Any hero can choose any pet. The pet is chosen at the end of World 1 and then floats behind the hero (about 40px behind, 30px above, trailing smoothly and facing the same way). For now the pet is visual only. Shooting and taking damage come later.
+Any hero can choose any pet. The pet is chosen at the end of World 1 and then floats behind the hero (about 40px behind, 30px above, trailing smoothly and facing the same way).
+- **Shooting:** every time the hero shoots, the pet fires its own element in the same direction (`Pet.shoot`, `PET_SHOT`).
+  - Pet shots are regular player projectiles: 1 damage, the same as the hero's, and they hit every enemy.
+  - Types: Fire Fox `'fire'`, Ice Dog `'shard'`, Lightning Cat `'bolt'`. Ice Dog shards freeze enemies just like Penelope's ice arrows.
+- **Taking damage:** pets can't be hurt yet; that comes later.
 
 | Pet | Look | Ability |
 |-----|------|---------|
