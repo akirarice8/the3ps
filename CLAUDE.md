@@ -46,7 +46,7 @@ Each pet is a reusable draw function: `drawFireFox / drawIceDog / drawLightningC
 The three sisters, Penelope, Parker and Piper, are having a picnic on a sunny hill under a rainbow. The sky darkens and Mallilycent swoops in with her crow. She touches Piper with a golden rod, which turns into a golden birdcage around her, and gloats: "Finally! I've stolen the magic of Piper the Fairy! Her power is all mine!" Then she carries the cage away to her dark castle on the mountain. Penelope and Parker cry "My heavens! We must save Piper!" and "Let's go!!" and run off. A magical letter sealed with a crown arrives:
 
 > Penelope and Parker -
-> you must go rescue Piper the Fairy from Mallilycent the Witch! Restore her magic powers and rid the enchanted forests of the witch's evil minions! Please save our kingdom!
+> You must go rescue Piper the Fairy from Mallilycent the Witch! Restore her magic powers and rid the enchanted forests of the witch's evil minions! Please save our kingdom!
 
 ## Game Flow
 1. **Character select** (`'select'`): choose Penelope or Parker. Picking a character starts the intro.
