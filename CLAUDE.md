@@ -193,5 +193,15 @@ There is no prison key. Piper uses her returned magic to break out of the cage h
   - Long background sounds (music box, wind) are played through `onBus()` so `Sound.stopMusic()` can cut them off when a cutscene is skipped.
   - Intro sounds are timed in `INTRO_SOUNDS`, Level 2 cutscene sounds in `CUTSCENE_SOUNDS`, and victory sounds in the cue list inside `Victory.start()`.
   - **Every new feature needs sound effects.** Add them to the `SFX` table so they respect the mute button.
+- **Full screen and app support** (FULL SCREEN section near the top of the script):
+  - **Fullscreen button:** a round HTML `#fsBtn` (44×44 CSS px).
+    - It is placed by `resizeCanvas()` in the letterbox margin beside or above the game. If there's no margin, it goes just below the canvas mute button at the left edge, clear of the hearts, boss bars, Skip button and touch controls.
+    - It calls `requestFullscreen` (with a `webkitRequestFullscreen` fallback) from the click itself. The F key also toggles full screen.
+    - The icon follows `fullscreenchange` and `webkitfullscreenchange`, so it updates when the player exits with Escape or the system gesture.
+    - It is hidden when the game runs as an installed app (`navigator.standalone` or `display-mode: standalone/fullscreen`).
+  - **iPhone:** Safari has no Fullscreen API there, so the button opens the "Play full screen!" card, which explains Share → Add to Home Screen.
+  - **Manifest and icons:** `manifest.json` (fullscreen display, landscape, `#0c1445`) and the icons `apple-touch-icon.png` (180) and `icon-512.png` (512) all sit in the project root next to `index.html`. Regenerate the icons with `python tools/make_icons.py` (needs Pillow).
+  - **Layout:** the canvas fits inside the `env(safe-area-inset-*)` padding of `#wrapper`, so the game and its touch buttons stay clear of the notch, rounded corners and home bar. `resizeCanvas()` reruns on resize, `orientationchange`, `visualViewport` resize and full-screen changes. The page uses `100dvh` and `overscroll-behavior: none`, with no page scrolling or text selection.
+  - **Rotate hint:** on a phone or tablet held in portrait, the hint covers the screen and `gamePaused` freezes the game loop until the device is landscape again. It never appears on desktop.
 - Deployed on Netlify at **https://the3ps.netlify.app/** (auto-deploys from the `main` branch on push).
 - **Always `git add`, commit with a clear message, and `git push origin main` at the end of every task.**

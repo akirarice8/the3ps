@@ -4,36 +4,138 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="3P's Adventure">
+  <meta name="theme-color" content="#0c1445">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icon-512.png">
   <title>The 3P's Magical Adventure</title>
   <style>
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
       width: 100%; height: 100%;
+      height: 100dvh;
       background: #0c1445;
       overflow: hidden;
+      overscroll-behavior: none;          /* no pull-to-refresh / rubber-band */
+      position: fixed; inset: 0;
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
       font-family: Georgia, serif;
     }
     #wrapper {
       width: 100vw;
+      height: 100vh;
       height: 100dvh; /* dynamic viewport height — respects iPad browser chrome */
       display: flex;
       align-items: center;
       justify-content: center;
+      /* Keep the game (and its on-screen touch buttons) clear of the notch,
+         rounded corners and home indicator. resizeCanvas() reads these. */
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
     canvas {
       display: block;
       /* CSS size set by JS to fill screen while keeping 900×506 aspect ratio */
       touch-action: none;
     }
+    /* ── Fullscreen button (real HTML element, positioned by resizeCanvas) ── */
+    #fsBtn {
+      position: fixed; z-index: 50;
+      width: 44px; height: 44px; border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.55);
+      background: rgba(12,20,69,0.45);
+      color: #fff; opacity: 0.75;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; padding: 0;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #fsBtn:hover, #fsBtn:active { opacity: 1; background: rgba(88,28,135,0.6); }
+    #fsBtn svg { width: 55%; height: 55%; }
+    #fsBtn .shrink { display: none; }
+    #fsBtn.is-fs .expand { display: none; }
+    #fsBtn.is-fs .shrink { display: block; }
+    #fsBtn.hidden { display: none; }
+    /* ── Overlays: iPhone "Add to Home Screen" card and the rotate hint ── */
+    .overlay {
+      position: fixed; inset: 0; z-index: 60;
+      display: none; align-items: center; justify-content: center;
+      background: rgba(5,3,20,0.82);
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      touch-action: manipulation;
+      color: #f5f3ff;
+    }
+    .overlay.show { display: flex; }
+    #iosCard .card {
+      width: min(440px, 92vw); max-height: 92dvh; overflow: auto;
+      background: linear-gradient(160deg, #2e1065, #1e1b4b);
+      border: 2px solid #facc15; border-radius: 22px;
+      padding: 18px 22px 20px; text-align: center;
+      box-shadow: 0 0 40px rgba(168,85,247,0.5);
+    }
+    #iosCard h2 { font-size: clamp(22px, 5.5vw, 30px); color: #fde68a; margin-bottom: 12px; }
+    #iosCard ol { list-style: none; text-align: left; font-size: clamp(15px, 4vw, 18px); line-height: 1.4; }
+    #iosCard li { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+    #iosCard .ic {
+      flex: 0 0 38px; height: 38px; border-radius: 10px; background: rgba(255,255,255,0.12);
+      display: flex; align-items: center; justify-content: center;
+    }
+    #iosCard .ic svg { width: 24px; height: 24px; }
+    #iosCard button {
+      margin-top: 14px; width: 100%; min-height: 52px; border-radius: 26px;
+      border: 2px solid #facc15; background: linear-gradient(90deg, #9333ea, #ec4899);
+      color: #fff; font: bold 22px Georgia, serif; cursor: pointer; touch-action: manipulation;
+    }
+    #rotateHint { flex-direction: column; gap: 22px; text-align: center; z-index: 70; background: #0c1445; }
+    #rotateHint p { font-size: clamp(20px, 6vw, 30px); color: #fde68a; padding: 0 24px; }
+    #rotateHint svg { width: 90px; height: 90px; animation: rotatePhone 2.2s ease-in-out infinite; }
+    @keyframes rotatePhone { 0%, 20% { transform: rotate(0deg); } 55%, 80% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
   </style>
 </head>
 <body>
 <div id="wrapper">
 <canvas id="gameCanvas" width="900" height="506"></canvas>
+</div>
+
+<!-- Fullscreen toggle (positioned next to the game by resizeCanvas) -->
+<button id="fsBtn" type="button" aria-label="Toggle full screen">
+  <svg class="expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>
+  </svg>
+  <svg class="shrink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>
+  </svg>
+</button>
+
+<!-- iPhone (no Fullscreen API): how to install to the home screen -->
+<div id="iosCard" class="overlay" role="dialog" aria-modal="true">
+  <div class="card">
+    <h2>Play full screen!</h2>
+    <ol>
+      <li><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/></svg></span>
+        <span>1. Tap the <b>Share</b> button in Safari.</span></li>
+      <li><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg></span>
+        <span>2. Choose <b>'Add to Home Screen'</b>.</span></li>
+      <li><span class="ic"><svg viewBox="0 0 24 24" fill="#facc15"><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.3 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z"/></svg></span>
+        <span>3. Open <b id="iosGameName">The 3P's Magical Adventure</b> from your home screen.</span></li>
+    </ol>
+    <button id="iosClose" type="button">Got it</button>
+  </div>
+</div>
+
+<!-- Portrait warning on phones and tablets -->
+<div id="rotateHint" class="overlay" aria-live="polite">
+  <svg viewBox="0 0 64 64" fill="none" stroke="#fde68a" stroke-width="3" stroke-linecap="round">
+    <rect x="20" y="6" width="24" height="52" rx="5" fill="rgba(253,230,138,0.12)"/>
+    <circle cx="32" cy="51" r="2.2" fill="#fde68a"/>
+  </svg>
+  <p>Please rotate your device to landscape</p>
 </div>
 
 <script>
@@ -52,13 +154,24 @@ const ctx = canvas.getContext('2d');
 const NATIVE_W = 900, NATIVE_H = 506;
 let _cssScale = 1; // current CSS px per canvas px — used for touch mapping
 
+// Fits the canvas inside the safe area (notch / home indicator), then places the
+// fullscreen button. Runs on resize, rotation and fullscreen changes.
 function resizeCanvas() {
-  const sw = window.innerWidth, sh = window.innerHeight;
+  const wrap = document.getElementById('wrapper');
+  const cs = getComputedStyle(wrap);
+  const inset = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0,
+                  b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const sw = Math.max(100, vw - inset.l - inset.r), sh = Math.max(100, vh - inset.t - inset.b);
   _cssScale = Math.min(sw / NATIVE_W, sh / NATIVE_H);
   canvas.style.width  = (_cssScale * NATIVE_W) + 'px';
   canvas.style.height = (_cssScale * NATIVE_H) + 'px';
+  if (window.Fullscreen) window.Fullscreen.place(inset);
 }
 window.addEventListener('resize', resizeCanvas);
+window.addEventListener('orientationchange', () => { resizeCanvas(); setTimeout(resizeCanvas, 300); });
+if (window.visualViewport) window.visualViewport.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 
 // Touch detection (hide keyboard hints when touch device)
@@ -66,6 +179,81 @@ const IS_TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 
 const GAME_TITLE = "The 3P's Magical Adventure";
 document.title = GAME_TITLE;
+document.getElementById('iosGameName').textContent = GAME_TITLE;
+
+// ═══════════════════════════════════════════════════════════════
+//  FULL SCREEN / STANDALONE APP / ROTATE HINT
+//  - fsBtn toggles the Fullscreen API (webkit fallback) from the click itself.
+//  - iPhone Safari has no Fullscreen API → shows the "Add to Home Screen" card.
+//  - Hidden when already running as an installed (standalone) app.
+//  - Portrait on a phone/tablet shows the rotate hint and pauses the game.
+// ═══════════════════════════════════════════════════════════════
+let gamePaused = false;
+window.Fullscreen = (() => {
+  const btn = document.getElementById('fsBtn');
+  const card = document.getElementById('iosCard');
+  const rotate = document.getElementById('rotateHint');
+  const de = document.documentElement;
+  const canRequest = !!(de.requestFullscreen || de.webkitRequestFullscreen) &&
+                     (document.fullscreenEnabled !== false || document.webkitFullscreenEnabled === true);
+  const isStandalone = () => window.navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches;
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  // Phone/tablet = touch + coarse pointer (checked live; desktop windows never get the hint)
+  const isMobile = () => ('ontouchstart' in window || navigator.maxTouchPoints > 0) && window.matchMedia('(pointer: coarse)').matches;
+
+  function toggle() {
+    if (isFs()) {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else if (canRequest) {
+      const req = de.requestFullscreen || de.webkitRequestFullscreen;
+      const p = req.call(de);
+      if (p && p.catch) p.catch(() => {});
+    } else {
+      card.classList.add('show');               // iPhone: explain Add to Home Screen
+    }
+  }
+
+  // Next to the game, never on top of its UI: in the side or top letterbox margin
+  // if there is room, otherwise just below the canvas mute button (left edge).
+  function place(inset) {
+    if (isStandalone() && !isFs()) { btn.classList.add('hidden'); return; }
+    btn.classList.remove('hidden');
+    const r = canvas.getBoundingClientRect();
+    const size = 44, gap = 8;
+    let x, y;
+    if (r.left - inset.l >= size + gap * 2) { x = r.left - size - gap; y = r.top + gap; }
+    else if (r.top - inset.t >= size + gap * 2) { x = r.left + gap; y = r.top - size - gap; }
+    else { x = r.left + 12 * _cssScale; y = r.top + 88 * _cssScale; }
+    btn.style.left = Math.max(inset.l + 4, x) + 'px';
+    btn.style.top = Math.max(inset.t + 4, y) + 'px';
+  }
+
+  function sync() {
+    btn.classList.toggle('is-fs', isFs());
+    resizeCanvas();
+  }
+
+  function checkOrientation() {
+    const portrait = isMobile() && window.innerHeight > window.innerWidth;
+    rotate.classList.toggle('show', portrait);
+    gamePaused = portrait;
+  }
+
+  btn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); Sound.unlock(); toggle(); });
+  document.getElementById('iosClose').addEventListener('click', () => card.classList.remove('show'));
+  document.addEventListener('fullscreenchange', sync);
+  document.addEventListener('webkitfullscreenchange', sync);
+  window.addEventListener('resize', checkOrientation);
+  window.addEventListener('orientationchange', () => setTimeout(checkOrientation, 200));
+  window.addEventListener('keydown', e => {
+    if (e.code === 'KeyF' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggle();   // F toggles on desktop
+  });
+  checkOrientation();
+  return { toggle, place, isFs, canRequest, isStandalone };
+})();
+resizeCanvas();
 
 // ── Tunable constants ─────────────────────────────────────────
 const CFG = {
@@ -7399,6 +7587,12 @@ canvas.addEventListener('touchend', e => {
 }, { passive: false });
 
 function gameLoop() {
+  // Rotate hint is showing (portrait phone/tablet): freeze the game until landscape
+  if (gamePaused) {
+    drainInput();
+    requestAnimationFrame(gameLoop);
+    return;
+  }
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   if (gameState === 'select') {
