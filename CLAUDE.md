@@ -5,7 +5,7 @@ A Mario-style 2D side-scrolling platformer built in HTML5 Canvas and JavaScript.
 
 ## Villain
 **Mallilycent the Evil Witch**, named after the girls' cousin Milly. She is an original sorceress, not based on any existing film or book character.
-- **Look:** a tall sorceress in a long, flowing midnight-blue and crimson robe with a high pointed collar. She has pale skin, long jet-black hair, glowing orange eyes, a sharp narrow smile, and a crown of curved black thorny briars with a glowing crimson gem. She carries a tall dark staff topped with a floating crimson orb, and has a billowing cloak, a subtle red glow, and floating embers.
+- **Look:** a tall sorceress in a long, flowing midnight-blue and crimson robe with a high pointed collar. She has pale skin, long jet-black hair, glowing orange eyes, a sharp narrow smile, and a crown of curved red thorny briars with a glowing crimson gem. She carries a tall dark staff topped with a floating crimson orb, and has a billowing cloak, a subtle red glow, and floating embers.
 - **Pet:** a crow that sits disguised as a stone statue on the castle gate.
 - **In code:**
   - Her name always comes from the constant `VILLAIN_NAME` (near `CFG` in `index.html`). Never hard-code the name.
